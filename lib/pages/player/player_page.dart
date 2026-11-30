@@ -3547,7 +3547,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   Widget _deskMiniView(BuildContext context) {
     final video = _video;
     final playing = _playIntent;
-    final visible = _deskMiniHover || !playing || _deskMiniSeek != null;
+    // 换集/加载/缓冲期间不弹出控制按钮，只有用户真正暂停（或悬停）时才显示
+    final pausedByUser =
+        !playing &&
+        !_loading &&
+        _error == null &&
+        !_player.state.buffering &&
+        !_player.state.playing;
+    final visible = _deskMiniHover || pausedByUser || _deskMiniSeek != null;
     const t = 6.0;
     const c = 12.0;
     return Material(
