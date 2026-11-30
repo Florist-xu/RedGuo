@@ -3,8 +3,9 @@ name: Sync Official Source
 # 每 6 小时检查一次上游官方 hongguo.js；有变化时开分支并创建 PR，不会直接改主分支。
 # 注意：定时任务只会在默认分支上运行，需先把本文件合并进默认分支才会生效。
 on:
-  schedule:
-    - cron: '17 */6 * * *'
+  # 上游 release 资源已下线(404)，定时任务暂停；恢复后把 schedule 取消注释即可
+  # schedule:
+  #   - cron: '17 */6 * * *'
   workflow_dispatch:
 
 permissions:
