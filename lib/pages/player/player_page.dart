@@ -207,6 +207,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   StreamSubscription<Map<String, dynamic>>? _remoteSub;
   Timer? _nowPlayingTimer;
   bool _deskMiniHover = false;
+  bool _miniPausedByUser = false;
   double? _deskMiniSeek;
   Rect? _deskMiniRestore;
   bool _pictureInPictureHandlerInstalled = false;
@@ -2191,6 +2192,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     if (_castFollower) {
       // 跟随端的操作转发给声音端，本机先行响应
       final play = !_playIntent;
+      _miniPausedByUser = !play;
       setState(() => _playIntent = play);
       unawaited(play ? _player.play() : _player.pause());
       _sendCastControl({'action': play ? 'play' : 'pause'});
@@ -2199,6 +2201,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     _handoffOwned = false;
     widget.handoff?.fail('接收端已操作播放');
     _interactions.cancel();
+    _miniPausedByUser = _playIntent;
     setState(() => _playIntent = !_playIntent);
     if (_playIntent) _enhancement.mediaReady();
     _health.reset();
@@ -2360,6 +2363,7 @@ class _PlayerScreenState extends State<PlayerScreen>
       }
     }
     _resumePosition = position;
+    _miniPausedByUser = false;
     _showControlsOnPlaybackReady = showControlsOnReady;
     final isSeamlessAdvance =
         !showControlsOnReady &&
@@ -3549,6 +3553,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final playing = _playIntent;
     // 换集/加载/缓冲期间不弹出控制按钮，只有用户真正暂停（或悬停）时才显示
     final pausedByUser =
+        _miniPausedByUser &&
         !playing &&
         !_loading &&
         _error == null &&
