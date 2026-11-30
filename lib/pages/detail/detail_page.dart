@@ -60,6 +60,9 @@ class _DetailScreenState extends State<DetailScreen> {
   bool _episodesExpanded = false;
   final _episodeAnchor = GlobalKey();
   final _detailScroll = ScrollController();
+  final _seriesScroll = ScrollController();
+  final _currentSeasonKey = GlobalKey();
+  String? _seasonScrolledFor;
   bool _initialActionHandled = false;
   late final int _profileEpoch;
   List<HongguoSeriesEntry>? _seriesEntries;
@@ -97,6 +100,7 @@ class _DetailScreenState extends State<DetailScreen> {
   @override
   void dispose() {
     _detailScroll.dispose();
+    _seriesScroll.dispose();
     widget.store.removeListener(_onStoreChanged);
     _generation++;
     super.dispose();
@@ -662,6 +666,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                     episodes: episodes,
                                     page: _episodePage,
                                     title: '分组',
+                                    chips: true,
                                     currentNumber: watched?.episode,
                                     onLocate: _locateEpisode,
                                   ),
@@ -680,15 +685,9 @@ class _DetailScreenState extends State<DetailScreen> {
                                             constraints.maxWidth,
                                             episodes,
                                           ),
-                                          mainAxisExtent: math.max(
-                                            54,
-                                            MediaQuery.textScalerOf(
-                                                  context,
-                                                ).scale(20) +
-                                                30,
-                                          ),
-                                          crossAxisSpacing: 10,
-                                          mainAxisSpacing: 10,
+                                          mainAxisExtent: _episodeCellExtent(),
+                                          crossAxisSpacing: 8,
+                                          mainAxisSpacing: 8,
                                         ),
                                     delegate: SliverChildBuilderDelegate((
                                       context,
@@ -701,6 +700,9 @@ class _DetailScreenState extends State<DetailScreen> {
                                         ),
                                         number: episode.number,
                                         vip: episode.vip,
+                                        dense: true,
+                                        watched:
+                                            episode.number < (watched?.episode ?? 0),
                                         current:
                                             episode.number == watched?.episode,
                                         onPressed: () => _play(start + index),
@@ -950,7 +952,13 @@ class _DetailScreenState extends State<DetailScreen> {
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => setState(() => _episodesExpanded = !expanded),
+          onTap: () {
+            setState(() => _episodesExpanded = !expanded);
+            if (!expanded && currentNumber != null) {
+              final cur = episodes.indexWhere((e) => e.number == currentNumber);
+              if (cur >= 0) _locateEpisode(cur);
+            }
+          },
           key: const ValueKey('detail-episodes-toggle'),
           child: Container(
             decoration: BoxDecoration(
@@ -1003,15 +1011,12 @@ class _DetailScreenState extends State<DetailScreen> {
       final viewport = RenderAbstractViewport.maybeOf(render);
       if (viewport == null) return;
       final start = viewport.getOffsetToReveal(render, 0).offset;
-      final extent = math.max(
-        54,
-        MediaQuery.textScalerOf(context).scale(20) + 30,
-      );
+      final extent = _episodeCellExtent();
       final columns = _episodeColumns(render.size.width, episodes);
       final target =
           start +
           render.size.height +
-          (index % episodePageSize ~/ columns) * (extent + 10) -
+          (index % episodePageSize ~/ columns) * (extent + 8) -
           _detailScroll.position.viewportDimension * .3;
       _detailScroll.animateTo(
         target.clamp(0.0, _detailScroll.position.maxScrollExtent),
@@ -1027,11 +1032,14 @@ class _DetailScreenState extends State<DetailScreen> {
       (value, episode) => math.max(value, episode.number.toString().length),
     );
     final minimum = math.max(
-      82,
-      MediaQuery.textScalerOf(context).scale(20) * digits * .65 + 40,
+      52.0,
+      MediaQuery.textScalerOf(context).scale(16) * digits * .65 + 28,
     );
-    return ((width - 40) / minimum).floor().clamp(1, 12);
+    return ((width - 40 + 8) / (minimum + 8)).floor().clamp(4, 10);
   }
+
+  double _episodeCellExtent() =>
+      math.max(42.0, MediaQuery.textScalerOf(context).scale(16) + 24);
 
   void _showCoverBigImage(BuildContext context, Drama drama) {
     if (drama.cover.isEmpty) return;
@@ -1380,6 +1388,22 @@ class _DetailScreenState extends State<DetailScreen> {
 
     final notices = widget.store.following(drama.id)?.seriesSeasons ?? const {};
 
+    // 进入详情页（或季列表补全后）自动把当前季滚到可见位置
+    final scrollKey = '${drama.id}:${entries.length}';
+    if (entries.isNotEmpty && _seasonScrolledFor != scrollKey) {
+      _seasonScrolledFor = scrollKey;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _currentSeasonKey.currentContext;
+        if (!mounted || ctx == null) return;
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        );
+      });
+    }
+
     return AnimatedSize(
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
@@ -1443,6 +1467,7 @@ class _DetailScreenState extends State<DetailScreen> {
                   ),
                   const SizedBox(height: 10),
                   SingleChildScrollView(
+                    controller: _seriesScroll,
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
@@ -1457,6 +1482,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                   notices[entry.drama.id]?.read == false;
 
                               return Padding(
+                                key: isCurrent ? _currentSeasonKey : null,
                                 padding: const EdgeInsets.only(right: 8),
                                 child: InkWell(
                                   key: ValueKey('series-${entry.drama.id}'),
@@ -1466,9 +1492,13 @@ class _DetailScreenState extends State<DetailScreen> {
                                   borderRadius: BorderRadius.circular(14),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 200),
+                                    constraints: const BoxConstraints(
+                                      minWidth: 68,
+                                      minHeight: 44,
+                                    ),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,
-                                      vertical: 8,
+                                      vertical: 6,
                                     ),
                                     decoration: BoxDecoration(
                                       gradient: isCurrent
@@ -1495,9 +1525,9 @@ class _DetailScreenState extends State<DetailScreen> {
                                       ),
                                     ),
                                     child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
                                       children: [
                                         Row(
                                           mainAxisSize: MainAxisSize.min,
@@ -1505,38 +1535,12 @@ class _DetailScreenState extends State<DetailScreen> {
                                             Text(
                                               entry.label,
                                               style: const TextStyle(
-                                                fontSize: 13,
+                                                fontSize: 14,
                                                 fontWeight: FontWeight.bold,
                                                 color: AppColors.textPrimary,
                                               ),
                                             ),
-                                            if (isCurrent) ...[
-                                              const SizedBox(width: 4),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 4,
-                                                      vertical: 1,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color:
-                                                      AppColors.whiteWithAlpha(
-                                                        0.25,
-                                                      ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(4),
-                                                ),
-                                                child: const Text(
-                                                  '当前',
-                                                  style: TextStyle(
-                                                    fontSize: 9,
-                                                    fontWeight: FontWeight.bold,
-                                                    color:
-                                                        AppColors.textPrimary,
-                                                  ),
-                                                ),
-                                              ),
-                                            ] else if (isNew) ...[
+                                            if (isNew && !isCurrent) ...[
                                               const SizedBox(width: 4),
                                               Container(
                                                 padding:
@@ -1562,19 +1566,12 @@ class _DetailScreenState extends State<DetailScreen> {
                                             ],
                                           ],
                                         ),
-                                        const SizedBox(height: 2),
-                                        ConstrainedBox(
-                                          constraints: const BoxConstraints(
-                                            maxWidth: 160,
-                                          ),
-                                          child: Text(
-                                            watched != null
-                                                ? '看至第${watched.episode}集'
-                                                : (isCurrent
-                                                      ? '正在浏览'
-                                                      : entry.drama.title),
+                                        // 只在有观看记录时才显示进度，不再重复显示剧名
+                                        if (watched != null) ...[
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '看至第${watched.episode}集',
                                             maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 10,
                                               color: isCurrent
@@ -1584,7 +1581,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                                   : AppColors.textTertiary,
                                             ),
                                           ),
-                                        ),
+                                        ],
                                       ],
                                     ),
                                   ),
@@ -1595,6 +1592,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         ],
                       ],
                     ),
+                  ),
                   ),
                 ],
               ),
