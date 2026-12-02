@@ -37,6 +37,7 @@ import 'package:THLRedLook/pages/downloads/batch_download_page.dart';
 import 'package:THLRedLook/core/download/batch_downloads.dart';
 import 'package:THLRedLook/views/drama/drama_actions.dart';
 import 'package:THLRedLook/core/store/saved_library.dart';
+import 'package:THLRedLook/core/store/follow_update_checker.dart';
 import 'package:THLRedLook/views/home/home_selection_bar_view.dart';
 import 'package:THLRedLook/views/home/home_search_bar_view.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
@@ -65,6 +66,25 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   static bool _startupUpdateChecked = false;
+  Timer? _followTimer;
+
+  Future<void> _checkFollowUpdates() async {
+    if (!mounted) return;
+    final titles = await FollowUpdateChecker.run(
+      widget.repository,
+      widget.store,
+    );
+    if (!mounted || titles.isEmpty) return;
+    final names = titles.take(2).map((t) => '《$t》').join('、');
+    final more = titles.length > 2 ? ' 等 ${titles.length} 部' : '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('追剧有更新：$names$more'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
   late final _feed = VideoFeedController(widget.repository, widget.store);
   static const _recommendationCategory = 'app:recommendations';
   final _search = TextEditingController();
@@ -432,6 +452,15 @@ class _HomeScreenState extends State<HomeScreen> {
         if (mounted) unawaited(triggerCheckUpdate(context, silentIfNoUpdate: true));
       });
     }
+    // 打开 App 后自动检查追剧更新；之后每 30 分钟在前台再查一次
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(seconds: 6));
+      if (mounted) unawaited(_checkFollowUpdates());
+    });
+    _followTimer = Timer.periodic(
+      const Duration(minutes: 30),
+      (_) => unawaited(_checkFollowUpdates()),
+    );
     _scroll.addListener(_onCatalogScroll);
     _source = SourceSite.byId(widget.store.source);
     _allSources = widget.store.catalogView.allSources;
@@ -452,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _followTimer?.cancel();
     HongguoAccountSession.shared.removeListener(_officialAccountChanged);
     _feed.dispose();
     widget.store.removeListener(_sourcesChanged);
