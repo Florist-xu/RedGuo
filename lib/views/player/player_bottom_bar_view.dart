@@ -219,6 +219,14 @@ class PlayerBottomBarView extends StatelessWidget {
           child: Text(qualityLabel),
         ),
       ],
+      if (onPush != null)
+        _toolButton(
+          context: context,
+          key: const ValueKey('player-push'),
+          tooltip: '推送 / 分屏播放',
+          onPressed: enabled ? onPush : null,
+          child: const Icon(Icons.cast_connected_rounded),
+        ),
       if (onPictureInPicture != null)
         _toolButton(
           context: context,
@@ -265,8 +273,8 @@ class PlayerBottomBarView extends StatelessWidget {
       alignment: Alignment.bottomCenter,
       child: SafeArea(
         top: false,
-        left: false,
-        right: false,
+        left: fullscreen,
+        right: fullscreen,
         bottom: true,
         minimum: EdgeInsets.only(bottom: fullscreen ? 14.0 : 4.0),
         child: Column(

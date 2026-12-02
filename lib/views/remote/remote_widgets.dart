@@ -405,6 +405,8 @@ class RemoteEpisodeButton extends StatelessWidget {
     this.vip = false,
     this.current = false,
     this.compact = false,
+    this.dense = false,
+    this.watched = false,
     this.focusNode,
     this.onFocus,
   });
@@ -412,6 +414,12 @@ class RemoteEpisodeButton extends StatelessWidget {
   final bool vip;
   final bool current;
   final bool compact;
+
+  /// 手机详情页用的紧凑样式：圆角与字号介于 compact 与默认之间。
+  final bool dense;
+
+  /// 已看过的集：数字调淡，便于一眼分出看到哪里。
+  final bool watched;
   final VoidCallback onPressed;
   final FocusNode? focusNode;
   final VoidCallback? onFocus;
@@ -421,9 +429,11 @@ class RemoteEpisodeButton extends StatelessWidget {
     focusNode: focusNode,
     onFocus: onFocus,
     selected: current,
-    radius: compact ? 12 : 16,
-    padding: compact ? const EdgeInsets.all(2) : const EdgeInsets.all(4),
-    borderWidth: compact ? 0.8 : 1.2,
+    radius: (compact || dense) ? 12 : 16,
+    padding: (compact || dense)
+        ? const EdgeInsets.all(2)
+        : const EdgeInsets.all(4),
+    borderWidth: (compact || dense) ? 0.8 : 1.2,
     outlined: true,
     onPressed: onPressed,
     label: '第 $number 集${vip ? '，VIP 试看' : ''}',
@@ -437,8 +447,13 @@ class RemoteEpisodeButton extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: compact ? 14 : 20,
+                fontSize: compact ? 14 : (dense ? 16 : 20),
                 fontWeight: current ? FontWeight.w700 : FontWeight.w500,
+                color: watched && !current
+                    ? Theme.of(context).colorScheme.onSurface.withValues(
+                        alpha: 0.45,
+                      )
+                    : null,
               ),
             ),
           ),
