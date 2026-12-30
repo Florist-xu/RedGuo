@@ -455,6 +455,7 @@ globalThis.__native_save_device = function(json) {
         });
       }
       final body = params['body']?.toString();
+      final bodyBase64 = params['bodyBase64']?.toString();
 
       final uri = Uri.parse(url);
       final account = HongguoAccountSession.shared;
@@ -509,8 +510,12 @@ globalThis.__native_save_device = function(json) {
               ..followRedirects =
                   !(accountBusiness && account.loggedIn) &&
                   params['redirect'] != 'manual';
-        if (body != null && method != 'HEAD' && method != 'GET') {
-          request.body = body;
+        if (method != 'HEAD' && method != 'GET') {
+          if (bodyBase64 != null && bodyBase64.isNotEmpty) {
+            request.bodyBytes = base64Decode(bodyBase64);
+          } else if (body != null) {
+            request.body = body;
+          }
         }
         final response = await _httpClient
             .send(request)
@@ -1309,6 +1314,7 @@ globalThis.fetch = function(url, opts) {
   if (typeof body === 'object') {
     try { body = JSON.stringify(body); } catch (_) {}
   }
+  var bodyBase64 = opts.bodyBase64 ? String(opts.bodyBase64) : '';
   var id = ++globalThis.__fetchReqId;
   return new Promise(function(resolve, reject) {
     globalThis.__fetchWaiters[id] = { resolve: resolve, reject: reject };
@@ -1318,6 +1324,7 @@ globalThis.fetch = function(url, opts) {
       method: method,
       headers: headers,
       body: String(body),
+      bodyBase64: bodyBase64,
       timeoutMs: opts.timeoutMs || 12000,
       redirect: opts.redirect || 'follow'
     });

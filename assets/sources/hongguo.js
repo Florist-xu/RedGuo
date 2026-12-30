@@ -1,13 +1,13 @@
 /**
  * 官方免费短剧 CatPawOpen Spider (hongguo.js)
  * 适配 CatPawOpen / CatVodOpen 标准规范 v1.0.4
- * 支持官方 App API 与 Web 路由双轨容错解析
+ * 基于官方 App API 协议解析
  */
 
 const meta = {
   id: "hongguo",
   name: "官方免费短剧",
-  version: "1.1.0-dev.22",
+  version: "1.1.0-dev.26",
   description: "官方首发短剧源，包含海量都市爽文、战神回归、现代甜宠等优质短剧",
   author: "社区开发者",
   type: "video",
@@ -16,9 +16,7 @@ const meta = {
 };
 
 const BASE_URL = "https://hongguoduanju.com";
-const APP_API_BASE = "https://api5-normal-sinfonlineb.fqnovel.com";
 const USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
-const APP_USER_AGENT = "com.phoenix.read/73532 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)";
 
 function cleanText(text) {
   if (!text) return "";
@@ -42,426 +40,66 @@ function safeJsonParse(text) {
   }
 }
 
-function safeBase64Decode(str) {
-  if (!str || typeof str !== "string") return "";
-  try {
-    const trimmed = str.trim();
-    if (typeof Buffer !== "undefined") {
-      return Buffer.from(trimmed, "base64").toString("utf8");
-    }
-    if (typeof atob === "function") {
-      return atob(trimmed);
-    }
-    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const normalized = trimmed.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/");
-    if (/[^A-Za-z0-9+/=]/.test(normalized)) return "";
-    let bits = 0;
-    let value = 0;
-    let result = "";
-    for (let i = 0; i < normalized.length && normalized[i] !== "="; i++) {
-      value = (value << 6) | alphabet.indexOf(normalized[i]);
-      bits += 6;
-      if (bits >= 8) {
-        bits -= 8;
-        result += String.fromCharCode((value >>> bits) & 255);
-      }
-    }
-    return result;
-  } catch (_) {}
-  return "";
-}
-
-// 纯 JS MD5 实现（自包含，零外部库依赖）
-function md5(string) {
-  function rotateLeft(lValue, iShiftBits) {
-    return (lValue << iShiftBits) | (lValue >>> (32 - iShiftBits));
-  }
-  function addUnsigned(lX, lY) {
-    var lX4 = lX & 0x40000000;
-    var lY4 = lY & 0x40000000;
-    var lX8 = lX & 0x80000000;
-    var lY8 = lY & 0x80000000;
-    var lResult = (lX & 0x3FFFFFFF) + (lY & 0x3FFFFFFF);
-    if (lX4 & lY4) return lResult ^ 0x80000000 ^ lX8 ^ lY8;
-    if (lX4 | lY4) {
-      if (lResult & 0x40000000) return lResult ^ 0xC0000000 ^ lX8 ^ lY8;
-      else return lResult ^ 0x40000000 ^ lX8 ^ lY8;
-    } else {
-      return lResult ^ lX8 ^ lY8;
-    }
-  }
-  function F(x, y, z) { return (x & y) | ((~x) & z); }
-  function G(x, y, z) { return (x & z) | (y & (~z)); }
-  function H(x, y, z) { return x ^ y ^ z; }
-  function I(x, y, z) { return y ^ (x | (~z)); }
-  function FF(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(F(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function GG(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(G(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function HH(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(H(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function II(a, b, c, d, x, s, ac) {
-    a = addUnsigned(a, addUnsigned(addUnsigned(I(b, c, d), x), ac));
-    return addUnsigned(rotateLeft(a, s), b);
-  }
-  function convertToWordArray(str) {
-    var lWordCount;
-    var lMessageLength = str.length;
-    var lNumberOfWords_temp1 = lMessageLength + 8;
-    var lNumberOfWords_temp2 = (lNumberOfWords_temp1 - (lNumberOfWords_temp1 % 64)) / 64;
-    var lNumberOfWords = (lNumberOfWords_temp2 + 1) * 16;
-    var lWordArray = Array(lNumberOfWords - 1);
-    var lBytePosition = 0;
-    var lByteCount = 0;
-    while (lByteCount < lMessageLength) {
-      lWordCount = (lByteCount - (lByteCount % 4)) / 4;
-      lBytePosition = (lByteCount % 4) * 8;
-      lWordArray[lWordCount] = (lWordArray[lWordCount] | (str.charCodeAt(lByteCount) << lBytePosition));
-      lByteCount++;
-    }
-    lWordCount = (lByteCount - (lByteCount % 4)) / 4;
-    lBytePosition = (lByteCount % 4) * 8;
-    lWordArray[lWordCount] = lWordArray[lWordCount] | (0x80 << lBytePosition);
-    lWordArray[lNumberOfWords - 2] = lMessageLength << 3;
-    lWordArray[lNumberOfWords - 1] = lMessageLength >>> 29;
-    return lWordArray;
-  }
-  function wordToHex(lValue) {
-    var WordToHexValue = "", WordToHexValue_temp = "", lByte, lCount;
-    for (lCount = 0; lCount <= 3; lCount++) {
-      lByte = (lValue >>> (lCount * 8)) & 255;
-      WordToHexValue_temp = "0" + lByte.toString(16);
-      WordToHexValue = WordToHexValue + WordToHexValue_temp.substr(WordToHexValue_temp.length - 2, 2);
-    }
-    return WordToHexValue;
-  }
-  var x = Array();
-  var k, AA, BB, CC, DD, a, b, c, d;
-  var S11=7, S12=12, S13=17, S14=22;
-  var S21=5, S22=9 , S23=14, S24=20;
-  var S31=4, S32=11, S33=16, S34=23;
-  var S41=6, S42=10, S43=15, S44=21;
-  x = convertToWordArray(unescape(encodeURIComponent(string)));
-  a = 0x67452301; b = 0xEFCDAB89; c = 0x98BADCFE; d = 0x10325476;
-  for (k = 0; k < x.length; k += 16) {
-    AA = a; BB = b; CC = c; DD = d;
-    a = FF(a, b, c, d, x[k + 0], S11, 0xD76AA478);
-    d = FF(d, a, b, c, x[k + 1], S12, 0xE8C7B756);
-    c = FF(c, d, a, b, x[k + 2], S13, 0x242070DB);
-    b = FF(b, c, d, a, x[k + 3], S14, 0xC1BDCEEE);
-    a = FF(a, b, c, d, x[k + 4], S11, 0xF57C0FAF);
-    d = FF(d, a, b, c, x[k + 5], S12, 0x4787C62A);
-    c = FF(c, d, a, b, x[k + 6], S13, 0xA8304613);
-    b = FF(b, c, d, a, x[k + 7], S14, 0xFD469501);
-    a = FF(a, b, c, d, x[k + 8], S11, 0x698098D8);
-    d = FF(d, a, b, c, x[k + 9], S12, 0x8B44F7AF);
-    c = FF(c, d, a, b, x[k + 10], S13, 0xFFFF5BB1);
-    b = FF(b, c, d, a, x[k + 11], S14, 0x895CD7BE);
-    a = FF(a, b, c, d, x[k + 12], S11, 0x6B901122);
-    d = FF(d, a, b, c, x[k + 13], S12, 0xFD987193);
-    c = FF(c, d, a, b, x[k + 14], S13, 0xA679438E);
-    b = FF(b, c, d, a, x[k + 15], S14, 0x49B40821);
-    a = GG(a, b, c, d, x[k + 1], S21, 0xF61E2562);
-    d = GG(d, a, b, c, x[k + 6], S22, 0xC040B340);
-    c = GG(c, d, a, b, x[k + 11], S23, 0x265E5A51);
-    b = GG(b, c, d, a, x[k + 0], S24, 0xE9B6C7AA);
-    a = GG(a, b, c, d, x[k + 5], S21, 0xD62F105D);
-    d = GG(d, a, b, c, x[k + 10], S22, 0x2441453);
-    c = GG(c, d, a, b, x[k + 15], S23, 0xD8A1E681);
-    b = GG(b, c, d, a, x[k + 4], S24, 0xE7D3FBC8);
-    a = GG(a, b, c, d, x[k + 9], S21, 0x21E1CDE6);
-    d = GG(d, a, b, c, x[k + 14], S22, 0xC33707D6);
-    c = GG(c, d, a, b, x[k + 3], S23, 0xF4D50D87);
-    b = GG(b, c, d, a, x[k + 8], S24, 0x455A14ED);
-    a = GG(a, b, c, d, x[k + 13], S21, 0xA9E3E905);
-    d = GG(d, a, b, c, x[k + 2], S22, 0xFCEFA3F8);
-    c = GG(c, d, a, b, x[k + 7], S23, 0x676F02D9);
-    b = GG(b, c, d, a, x[k + 12], S24, 0x8D2A4C8A);
-    a = HH(a, b, c, d, x[k + 5], S31, 0xFFFA3942);
-    d = HH(d, a, b, c, x[k + 8], S32, 0x8771F681);
-    c = HH(c, d, a, b, x[k + 11], S33, 0x6D9D6122);
-    b = HH(b, c, d, a, x[k + 14], S34, 0xFDE5380C);
-    a = HH(a, b, c, d, x[k + 1], S31, 0xA4BEEA44);
-    d = HH(d, a, b, c, x[k + 4], S32, 0x4BDECFA9);
-    c = HH(c, d, a, b, x[k + 7], S33, 0xF6BB4B60);
-    b = HH(b, c, d, a, x[k + 10], S34, 0xBEBFBC70);
-    a = HH(a, b, c, d, x[k + 13], S31, 0x289B7EC6);
-    d = HH(d, a, b, c, x[k + 0], S32, 0xEAA127FA);
-    c = HH(c, d, a, b, x[k + 3], S33, 0xD4EF3085);
-    b = HH(b, c, d, a, x[k + 6], S34, 0x4881D05);
-    a = HH(a, b, c, d, x[k + 9], S31, 0xD9D4D039);
-    d = HH(d, a, b, c, x[k + 12], S32, 0xE6DB99E5);
-    c = HH(c, d, a, b, x[k + 15], S33, 0x1FA27CF8);
-    b = HH(b, c, d, a, x[k + 2], S34, 0xC4AC5665);
-    a = II(a, b, c, d, x[k + 0], S41, 0xF4292244);
-    d = II(d, a, b, c, x[k + 7], S42, 0x432AFF97);
-    c = II(c, d, a, b, x[k + 14], S43, 0xAB9423A7);
-    b = II(b, c, d, a, x[k + 5], S44, 0xFC93A039);
-    a = II(a, b, c, d, x[k + 12], S41, 0x655B59C3);
-    d = II(d, a, b, c, x[k + 3], S42, 0x8F0CCC92);
-    c = II(c, d, a, b, x[k + 10], S43, 0xFFEFF47D);
-    b = II(b, c, d, a, x[k + 1], S44, 0x85845DD1);
-    a = II(a, b, c, d, x[k + 8], S41, 0x6FA87E4F);
-    d = II(d, a, b, c, x[k + 15], S42, 0xFE2CE6E0);
-    c = II(c, d, a, b, x[k + 6], S43, 0xA3014314);
-    b = II(b, c, d, a, x[k + 13], S44, 0x4E0811A1);
-    a = II(a, b, c, d, x[k + 4], S41, 0xF7537E82);
-    d = II(d, a, b, c, x[k + 11], S42, 0xBD3AF235);
-    c = II(c, d, a, b, x[k + 2], S43, 0x2AD7D2BB);
-    b = II(b, c, d, a, x[k + 9], S44, 0xEB86D391);
-    a = addUnsigned(a, AA);
-    b = addUnsigned(b, BB);
-    c = addUnsigned(c, CC);
-    d = addUnsigned(d, DD);
-  }
-  return (wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d)).toLowerCase();
-}
-
-function hexToBytes(hex) {
-  var bytes = [];
-  for (var c = 0; c < hex.length; c += 2)
-    bytes.push(parseInt(hex.substr(c, 2), 16));
-  return bytes;
-}
-
-function bytesToHex(bytes) {
-  var hex = [];
-  for (var i = 0; i < bytes.length; i++) {
-    var current = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
-    hex.push((current >>> 4).toString(16));
-    hex.push((current & 0xF).toString(16));
-  }
-  return hex.join("");
-}
-
-function rotl8(val, n) {
-  val &= 0xFF;
-  return ((val << n) | (val >>> (8 - n))) & 0xFF;
-}
-
-function reverse8(b) {
-  b = ((b & 0xF0) >> 4) | ((b & 0x0F) << 4);
-  b = ((b & 0xCC) >> 2) | ((b & 0x33) << 2);
-  b = ((b & 0xAA) >> 1) | ((b & 0x55) << 1);
-  return b & 0xFF;
-}
-
-// 字节跳动 App API Gorgon 签名生成器
-function signGorgon(rawQuery, bodyStr, nowMs) {
-  var timestamp = Math.floor(nowMs / 1000);
-  var qHash = hexToBytes(md5(rawQuery));
-  var payload = [];
-  for (var i = 0; i < 20; i++) payload.push(0);
-  for (var i = 0; i < 4; i++) payload[i] = qHash[i];
-  var stub = "";
-  if (bodyStr && bodyStr.length > 0) {
-    var bHashHex = md5(bodyStr);
-    var bHash = hexToBytes(bHashHex);
-    for (var i = 0; i < 4; i++) payload[4 + i] = bHash[i];
-    stub = bHashHex.toUpperCase();
-  }
-  payload[12] = 0; payload[13] = 6; payload[14] = 11; payload[15] = 28;
-  payload[16] = (timestamp >>> 24) & 0xFF;
-  payload[17] = (timestamp >>> 16) & 0xFF;
-  payload[18] = (timestamp >>> 8) & 0xFF;
-  payload[19] = timestamp & 0xFF;
-
-  var key = [0x44, 0xb9, 0xb9, 0xd9, 0xa4, 0xae, 0xf9, 0xfc, 0xa4, 0x93, 0xaa, 0x75, 0x7c, 0xa3, 0xc2, 0xc4, 0xa4, 0x96, 0x93, 0x8f];
-  for (var i = 0; i < 20; i++) {
-    payload[i] ^= key[i];
-  }
-  for (var i = 0; i < 20; i++) {
-    var mixed = rotl8(payload[i], 4) ^ payload[(i + 1) % 20];
-    payload[i] = (reverse8(mixed) ^ 0xff ^ 20) & 0xFF;
-  }
-  var prefix = [0x84, 0x04, 0x40, 0x1c, 0, 0];
-  var signature = bytesToHex(prefix.concat(payload));
-
-  var headers = {
-    "X-Khronos": String(timestamp),
-    "X-Gorgon": signature,
-    "X-SS-Req-Ticket": String(nowMs),
-    "X-SS-From-Web": "0",
-    "Sdk-Version": "2",
-    "User-Agent": APP_USER_AGENT
+function rememberHongguoSeriesHint(id, contentType, itemType) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  if (!/^[1-9]\d{0,29}$/.test(key)) return;
+  const ct = Math.max(0, Math.floor(Number(contentType) || 0));
+  const it = Math.max(0, Math.floor(Number(itemType) || 0));
+  if (!ct && !it) return;
+  const map = (globalThis.__hongguoSeriesHints = globalThis.__hongguoSeriesHints || new Map());
+  const prev = map.get(key) || {};
+  const next = {
+    contentType: ct || prev.contentType || 0,
+    itemType: it || prev.itemType || (ct === 1007 ? 14 : 0)
   };
-  if (stub) headers["X-SS-STUB"] = stub;
-  return headers;
+  if (map.has(key)) map.delete(key);
+  map.set(key, next);
+  while (map.size > 200) map.delete(map.keys().next().value);
+}
+
+function readHongguoSeriesHint(id) {
+  const key = String(id || '').replace(/^hongguo:/, '').trim();
+  const map = globalThis.__hongguoSeriesHints;
+  return (map && map.get(key)) || null;
+}
+
+function parseHongguoSubscribeTypes(item, sub, isOnline) {
+  const schema = String((item && (item.detail_schema || item.schema)) || '');
+  const schemaMatch = /[?&]video_content_type=(\d+)/.exec(schema);
+  const rawCt = Math.max(0, Math.floor(Number((schemaMatch && schemaMatch[1]) || (sub && sub.content_type) || (item && item.content_type) || 0)));
+  const rawIt = Math.max(0, Math.floor(Number((item && item.item_type) || 0)));
+  const contentType = rawCt || (!isOnline ? (rawIt === 14 ? 1007 : 1002) : 0);
+  const itemType = rawIt || (contentType === 1007 ? 14 : 1);
+  return { contentType, itemType };
 }
 
 // 官方 App API 获取短剧详情及分集列表
-async function fetchAppDetail(seriesId) {
+async function fetchAppDetail(seriesId, contentType = 0) {
   const id = String(seriesId || '');
   if (!/^\d{10,}$/.test(id)) return null;
   const detailCache = (globalThis.__hongguoDetailCache = globalThis.__hongguoDetailCache || new Map());
   const cached = detailCache.get(id) || globalThis.__hongguoFeedDetails?.get(id);
   if (cached && Date.now() - cached.updated < 15 * 60 * 1000 &&
       Array.isArray(cached.data?.video_list) && cached.data.video_list.length >= Number(cached.data.episode_cnt || 1)) return cached.data;
-  const data = await HongguoApp.fetchAppDetailRaw(id);
-  if (!data || !Array.isArray(data.video_list) || !data.video_list.length) {
+  const hint = readHongguoSeriesHint(id);
+  const ct = Math.max(0, Math.floor(Number(contentType || (hint && hint.contentType) || 0)));
+  const data = await HongguoApp.fetchAppDetailRaw(id, ct);
+  const hasSeriesMeta = Boolean(data && (data.series_title || data.series_name || data.title));
+  const isUpcoming = hasSeriesMeta &&
+    Number(data.episode_cnt || 0) === 0 &&
+    (!Array.isArray(data.video_list) || data.video_list.length === 0) &&
+    (typeof data.online_subscribed === 'boolean' || Number(data.series_status) === 1 || data.episode_right_text === '全0集');
+  if (!data || (!isUpcoming && (!Array.isArray(data.video_list) || !data.video_list.length))) {
     throw Object.assign(new Error('官方接口暂未返回可用分集，请重试'), { code: 'MISSING_EPISODE' });
   }
-  detailCache.set(id, { data, updated: Date.now() });
+  const respCt = Math.max(0, Math.floor(Number(data.content_type || ct || 0)));
+  if (respCt > 0) {
+    rememberHongguoSeriesHint(id, respCt, respCt === 1007 ? 14 : (hint && hint.itemType) || 1);
+  }
+  if (!isUpcoming) {
+    detailCache.set(id, { data, updated: Date.now() });
+  }
   return data;
-}
-
-// 官方 App API 获取指定视频的完整播放流模型
-async function fetchAppVideoModel(videoId) {
-  if (!videoId || !/^\d{10,}$/.test(String(videoId))) return null;
-  try {
-    var now = Date.now();
-    var qs = "aid=8662&app_name=novelread&version_code=73532&version_name=7.3.5.32&manifest_version_code=73532&update_version_code=73532&channel=update_64&device_platform=android&os=android&ssmix=a&device_type=25053RT47C&device_brand=Redmi&language=zh&os_api=36&os_version=16&resolution=1280*2772&dpi=520&ac=wifi&device_id=7361909012345678901&iid=7361909012345678902&_rticket=" + now;
-    var body = JSON.stringify({
-      video_id: String(videoId),
-      content_type: 1,
-      biz_param: {
-        need_all_video_definition: true,
-        video_platform: 3
-      }
-    });
-    var headers = signGorgon(qs, body, now);
-    headers["Content-Type"] = "application/json; charset=utf-8";
-
-    var url = APP_API_BASE + "/novel/player/video_model/v1/?" + qs;
-    var resp = await fetch(url, {
-      method: "POST",
-      headers: headers,
-      body: body
-    });
-
-    if (resp) {
-      var raw = typeof resp.text === "function" ? await resp.text() : resp.body;
-      if (raw && typeof raw === "string" && raw.trim().length > 0) {
-        var parsed = safeJsonParse(raw);
-        if (parsed && parsed.data && parsed.data.video_model) {
-          var model = parsed.data.video_model;
-          if (typeof model === "string") {
-            model = safeJsonParse(model);
-          }
-          return model;
-        }
-        return { isError: true, status: resp.status, raw: String(raw).substring(0, 300) };
-      }
-      return { isError: true, status: resp.status, raw: "EMPTY_BODY" };
-    }
-    return { isError: true, status: 0, raw: "NO_RESP" };
-  } catch (err) {
-    return { isError: true, status: -1, raw: String(err) };
-  }
-}
-
-// 从 video_model 中智能提取最佳播放流（自动进行 Base64 解码，优选 H.264 兼容编码）
-function extractStreamFromVideoModel(model) {
-  if (!model) return "";
-  var variants = [];
-  if (Array.isArray(model.video_list)) {
-    variants = model.video_list;
-  } else if (model.video_list && typeof model.video_list === "object") {
-    var keys = Object.keys(model.video_list);
-    for (var i = 0; i < keys.length; i++) {
-      variants.push(model.video_list[keys[i]]);
-    }
-  }
-
-  function resolveAddress(addr) {
-    if (!addr || typeof addr !== "string") return "";
-    var s = addr.trim();
-    if (!s.startsWith("http://") && !s.startsWith("https://")) {
-      var dec = safeBase64Decode(s);
-      if (dec && (dec.startsWith("http://") || dec.startsWith("https://"))) {
-        s = dec.trim();
-      }
-    }
-    if (s.startsWith("http://") || s.startsWith("https://")) {
-      return s;
-    }
-    return "";
-  }
-
-  var candidates = [];
-  for (var i = 0; i < variants.length; i++) {
-    var item = variants[i];
-    if (!item) continue;
-    var meta = item.video_meta || {};
-    var codec = String(meta.codec_type || "").toLowerCase();
-    // 忽略 bytevc2 等部分系统不兼容的编码
-    if (codec.includes("bytevc2")) continue;
-
-    var keys = ["main_url", "backup_url", "backup_url_1", "backup_url_2", "url_list"];
-    for (var j = 0; j < keys.length; j++) {
-      var rawVal = item[keys[j]];
-      if (Array.isArray(rawVal)) {
-        for (var k = 0; k < rawVal.length; k++) {
-          var u = resolveAddress(rawVal[k]);
-          if (u) candidates.push({ url: u, codec: codec });
-        }
-      } else if (typeof rawVal === "string") {
-        var u = resolveAddress(rawVal);
-        if (u) candidates.push({ url: u, codec: codec });
-      }
-    }
-  }
-
-  // 优先选择 h264 / avc1 标准编码
-  for (var i = 0; i < candidates.length; i++) {
-    if (candidates[i].codec === "h264" || candidates[i].codec === "avc1") {
-      return candidates[i].url;
-    }
-  }
-  if (candidates.length > 0) {
-    return candidates[0].url;
-  }
-  return "";
-}
-
-function parseJsonFromHtml(body) {
-  if (!body) return null;
-  const marker = /(?:window\.)?_ROUTER_DATA\s*=\s*(\{)/.exec(body);
-  if (marker) {
-    const startIdx = marker.index + marker[0].length - 1;
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    for (let i = startIdx; i < body.length; i++) {
-      const ch = body[i];
-      if (escape) {
-        escape = false;
-        continue;
-      }
-      if (ch === '\\') {
-        escape = true;
-        continue;
-      }
-      if (ch === '"') {
-        inString = !inString;
-        continue;
-      }
-      if (!inString) {
-        if (ch === '{') depth++;
-        else if (ch === '}') {
-          depth--;
-          if (depth === 0) {
-            const jsonSlice = body.slice(startIdx, i + 1);
-            const parsed = safeJsonParse(jsonSlice);
-            if (parsed) return parsed;
-            break;
-          }
-        }
-      }
-    }
-  }
-  const nextMatch = body.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
-  if (nextMatch && nextMatch[1]) {
-    const parsed = safeJsonParse(nextMatch[1]);
-    if (parsed) return parsed;
-  }
-  return null;
 }
 
 function cleanCoverUrl(url) {
@@ -479,121 +117,6 @@ function cleanCoverUrl(url) {
 
 async function init(ext) {
   return true;
-}
-
-async function home(filter) {
-  return {
-    class: [
-      { type_id: "real-drama", type_name: "真人剧" },
-      { type_id: "comic-drama", type_name: "漫剧" },
-      { type_id: "ai-drama", type_name: "AI剧" }
-    ],
-    filters: {}
-  };
-}
-
-async function category(tid, pg, filter, extend) {
-  pg = pg || 1;
-  let route = (!tid || tid === "short_play" || tid === "all") ? "real-drama" : tid;
-  if (route === "comic") {
-    route = "comic-drama";
-  }
-  const url = BASE_URL + "/category/" + route + (pg > 1 ? ("?page=" + pg) : "");
-  let items = [];
-
-  try {
-    const resp = await fetch(url, {
-      headers: {
-        "User-Agent": USER_AGENT,
-        "Referer": BASE_URL + "/"
-      }
-    });
-
-    const body = resp && (typeof resp.text === "function" ? await resp.text() : resp.body);
-    if (body) {
-      const routerData = parseJsonFromHtml(body);
-      if (routerData && routerData.loaderData) {
-        for (const k of Object.keys(routerData.loaderData)) {
-          const lData = routerData.loaderData[k];
-          if (lData && Array.isArray(lData.recommendList) && lData.recommendList.length > 0) {
-            for (let i = 0; i < lData.recommendList.length; i++) {
-              const dr = lData.recommendList[i];
-              const vd = dr.video_data || dr;
-              const id = vd.series_id_str || vd.series_id || dr.series_id_str || dr.series_id || dr.book_id || dr.id;
-              if (!id) continue;
-              const name = cleanText(vd.series_title || vd.series_name || vd.title || dr.series_name || dr.series_title || dr.title || dr.book_name || dr.name);
-              const pic = cleanCoverUrl(vd.series_cover || vd.cover || vd.thumb_url || vd.cover_url || dr.series_cover || dr.cover || "");
-              const epCnt = vd.episode_cnt || dr.episode_cnt || 0;
-              const remark = vd.episode_right_text || dr.episode_right_text || (epCnt ? ("全" + epCnt + "集") : "");
-              const intro = cleanText(vd.series_intro || vd.video_desc || vd.intro || vd.abstract || vd.desc || dr.series_intro || dr.intro || dr.desc);
-              if (name) {
-                items.push({
-                  vod_id: String(id),
-                  vod_name: name,
-                  vod_pic: pic,
-                  vod_remarks: remark,
-                  vod_content: intro || name,
-                  vod_tag: (vd.tags || dr.tags || []).join(","),
-                  vod_year: "2024"
-                });
-              }
-            }
-            if (items.length > 0) break;
-          }
-        }
-      }
-
-      if (items.length === 0 && typeof html !== 'undefined' && html.parse) {
-        const doc = html.parse(body);
-        if (doc) {
-          const cards = doc.find("a[href*='detail'], .pc-card-DQXf3W, .m-card-V7QopP, .drama-card, .book-item");
-          for (let i = 0; i < cards.length; i++) {
-            const el = cards.eq(i);
-            const href = el.attr("href") || "";
-            const idMatch = href.match(/(?:series_id=|\/detail\/|id=)(\d+)/);
-            if (!idMatch) continue;
-            const id = idMatch[1];
-
-            const imgEl = el.find("img");
-            let title = cleanText(el.find("p[class*='title'], .title, h3, .name").text());
-            if (!title && imgEl.length > 0) {
-              title = cleanText(imgEl.attr("alt"));
-            }
-
-            let cover = imgEl.attr("src") || imgEl.attr("data-src") || "";
-            if (!cover) {
-              const srcSet = el.find("source").attr("srcSet") || "";
-              if (srcSet) cover = srcSet.split(" ")[0];
-            }
-
-            const epText = el.find("p[class*='episode'], .episode").text() || "";
-            const epMatch = epText.match(/(\d+)/);
-            const episodes = epMatch ? parseInt(epMatch[1]) : 0;
-            const desc = cleanText(el.find(".desc, .intro, p").text());
-
-            if (id && title) {
-              items.push({
-                vod_id: String(id),
-                vod_name: title,
-                vod_pic: cleanCoverUrl(cover),
-                vod_remarks: episodes ? ("全" + episodes + "集") : "",
-                vod_content: desc || (title + (episodes ? (" · 全" + episodes + "集") : "")),
-                vod_year: "2024"
-              });
-            }
-          }
-        }
-      }
-    }
-  } catch (e) {}
-
-  return {
-    page: pg,
-    pagecount: items.length > 0 ? 99 : 1,
-    limit: 40,
-    total: items.length,
-    list: items
-  };
 }
 
 async function detail(id) {
@@ -615,14 +138,34 @@ async function detail(id) {
   let epTotalCount = 0;
   let accessibleCount = 0;
 
-  // 1. 优先调用官方 App API 获取权威分集数据与精准 vid
+  let isUpcoming = false;
+  let onlineSubscribed = false;
+  let detailTags = [];
+  let detailCategory = "";
+  let detailHeat = "";
+
+  // 直接调用官方 App API 获取权威详情与预约状态
   const appData = await fetchAppDetail(cleanId);
+  let detailContentType = Math.max(0, Math.floor(Number(appData && appData.content_type || 0)));
+  const cachedHint = readHongguoSeriesHint(cleanId);
+  if (!detailContentType && cachedHint && cachedHint.contentType > 0) detailContentType = cachedHint.contentType;
+  let detailItemType = (cachedHint && cachedHint.itemType) || (detailContentType === 1007 ? 14 : 1);
   if (appData) {
     title = cleanText(appData.series_title || appData.series_name || appData.title);
     cover = cleanCoverUrl(appData.series_cover || appData.cover || "");
     desc = cleanText(appData.series_intro || appData.video_desc || appData.intro || appData.desc);
     epTotalCount = Number(appData.episode_cnt || 0);
     accessibleCount = Number(appData.accessible_episode_cnt || appData.accessible_count || 0);
+    onlineSubscribed = appData.online_subscribed === true;
+    if (typeof appData.category_schema === "string" && appData.category_schema.trim()) {
+      try {
+        const parsedCats = JSON.parse(appData.category_schema);
+        if (Array.isArray(parsedCats)) {
+          detailTags = parsedCats.map(c => cleanText(c && c.name)).filter(Boolean);
+          if (detailTags.length > 0) detailCategory = detailTags[0];
+        }
+      } catch (_) {}
+    }
 
     if (Array.isArray(appData.video_list) && appData.video_list.length > 0) {
       for (let i = 0; i < appData.video_list.length; i++) {
@@ -633,109 +176,9 @@ async function detail(id) {
         }
       }
     }
-  }
-
-  // 2. 若 App 接口未返回分集，回退走网页 Web 路由解析
-  if (vidList.length === 0) {
-    try {
-      const url = BASE_URL + "/detail?series_id=" + cleanId;
-      const resp = await fetch(url, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          "Referer": BASE_URL + "/"
-        }
-      });
-
-      const body = resp && (typeof resp.text === "function" ? await resp.text() : resp.body);
-      if (body) {
-        const routerData = parseJsonFromHtml(body);
-        if (routerData && routerData.loaderData) {
-          for (const k of Object.keys(routerData.loaderData)) {
-            const lData = routerData.loaderData[k];
-            const sDetail = lData && (lData.seriesDetail || lData.videoDetail || lData.series_info);
-            if (sDetail) {
-              const sTitle = cleanText(sDetail.series_name || sDetail.series_title || sDetail.title || sDetail.name);
-              if (sTitle && !title) title = sTitle;
-              const sCover = sDetail.series_cover || sDetail.cover || sDetail.cover_url || "";
-              if (sCover && !cover) cover = cleanCoverUrl(sCover);
-              const sDesc = cleanText(sDetail.series_intro || sDetail.intro || sDetail.abstract || sDetail.desc);
-              if (sDesc && !desc) desc = sDesc;
-              accessibleCount = Number(sDetail.accessible_episode_cnt || 0);
-              if (Array.isArray(sDetail.vid_list) && sDetail.vid_list.length > 0) {
-                for (let j = 0; j < sDetail.vid_list.length; j++) {
-                  const v = String(sDetail.vid_list[j]);
-                  if (v) vidList.push(v);
-                }
-                break;
-              }
-              if (sDetail.episode_cnt || sDetail.episode_total_cnt) {
-                epTotalCount = Number(sDetail.episode_cnt || sDetail.episode_total_cnt) || 0;
-              }
-              if (sDetail.accessible_episode_cnt) {
-                accessibleCount = Number(sDetail.accessible_episode_cnt) || 0;
-              }
-            }
-          }
-        }
-
-        if (vidList.length === 0) {
-          const vidMatch = body.match(/vid_list[^:]*:\s*\[([^\]]*)\]/);
-          if (vidMatch && vidMatch[1]) {
-            const ids = vidMatch[1].match(/\d{15,}/g);
-            if (ids && ids.length > 0) {
-              vidList = ids.filter(Boolean);
-            }
-          }
-        }
-
-        const ldMatch = body.match(/<script[^>]*type=[\x27\x22]application\/ld\+json[\x27\x22][^>]*>([\s\S]*?)<\/script>/);
-        if (ldMatch && ldMatch[1]) {
-          try {
-            const ld = JSON.parse(ldMatch[1]);
-            if (ld && ld["@graph"] && Array.isArray(ld["@graph"])) {
-              for (let i = 0; i < ld["@graph"].length; i++) {
-                const node = ld["@graph"][i];
-                if (node.name && !title) title = cleanText(node.name);
-                if (node.description && !desc) desc = cleanText(node.description);
-              }
-            }
-          } catch (e) {}
-        }
-
-        if (typeof html !== 'undefined' && html.parse) {
-          const doc = html.parse(body);
-          if (doc) {
-            const domTitle = cleanText(doc.find("h1, .detail-title, p[class*='title']").text());
-            if (domTitle && !title) title = domTitle;
-            const domCover = doc.find(".detail-cover img, img[class*='image']").attr("src") || "";
-            if (domCover && !cover) cover = cleanCoverUrl(domCover);
-            const domDesc = cleanText(doc.find(".detail-intro, .desc, meta[name='description']").text() || doc.find("meta[name='description']").attr("content") || "");
-            if (domDesc && !desc) desc = domDesc;
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (vidList.length > 0) {
-    try {
-      const detailCache = (globalThis.__hongguoDetailCache = globalThis.__hongguoDetailCache || new Map());
-      const cachedEntry = detailCache.get(String(cleanId));
-      const existingData = (cachedEntry && cachedEntry.data) || {};
-      const videoListFromVids = vidList.map(function (v) { return { vid: String(v), video_id: String(v) }; });
-      detailCache.set(String(cleanId), {
-        data: {
-          ...existingData,
-          series_id: String(cleanId),
-          series_title: title || existingData.series_title || "",
-          series_cover: cover || existingData.series_cover || "",
-          series_intro: desc || existingData.series_intro || "",
-          episode_cnt: epTotalCount || vidList.length,
-          video_list: videoListFromVids
-        },
-        updated: Date.now()
-      });
-    } catch (_) {}
+    if (epTotalCount === 0 && vidList.length === 0 && (typeof appData.online_subscribed === "boolean" || Number(appData.series_status) === 1 || appData.episode_right_text === "全0集")) {
+      isUpcoming = true;
+    }
   }
 
   const epUrls = [];
@@ -743,21 +186,16 @@ async function detail(id) {
     for (let i = 0; i < vidList.length; i++) {
       epUrls.push("第" + (i + 1) + "集$" + BASE_URL + "/player/" + cleanId + "/" + vidList[i]);
     }
-  } else if (epTotalCount > 0) {
-    for (let i = 0; i < epTotalCount; i++) {
-      epUrls.push("第" + (i + 1) + "集$" + cleanId + "_" + (i + 1));
-    }
-  } else if (cleanId) {
-    // 关键保底机制：只要具有有效短剧 ID，即便 Web 端网络抖动未解析出分集，至少提供第1集标准播放路由，确保 vod_play_url 恒有效
-    epUrls.push("第1集$" + BASE_URL + "/player/" + cleanId + "/" + cleanId);
   }
 
-  if (!title && epUrls.length === 0) {
+  if (!title && epUrls.length === 0 && !isUpcoming) {
     return { list: [] };
   }
 
   let remarks = "";
-  if (epUrls.length > 0) {
+  if (isUpcoming) {
+    remarks = "待上线";
+  } else if (epUrls.length > 0) {
     remarks = "全" + epUrls.length + "集";
   } else if (epTotalCount === 0) {
     remarks = "全0集（暂无可用分集）";
@@ -771,8 +209,15 @@ async function detail(id) {
         vod_pic: cover,
         vod_content: desc,
         vod_remarks: remarks,
-        vod_play_from: "官方直链",
+        vod_episodes: isUpcoming ? 0 : epUrls.length,
+        vod_play_from: isUpcoming ? "" : "官方直链",
         vod_play_url: epUrls.join("#"),
+        vod_release_status: isUpcoming ? "upcoming" : "",
+        vod_category: detailCategory || "短剧",
+        vod_tag: detailTags.join(","),
+        vod_subscribed: onlineSubscribed,
+        vod_content_type: detailContentType,
+        vod_item_type: detailItemType,
         accessible_count: 0
       }
     ]
@@ -790,8 +235,6 @@ async function play(flag, id, flags) {
 var spider = {
   meta: meta,
   init: init,
-  home: home,
-  category: category,
   detail: detail,
   play: play
 };
@@ -811,7 +254,11 @@ var HongguoApp=(()=>{var Xt=(r=>typeof require<"u"?require:typeof Proxy<"u"?new 
  *
  * @author   Feross Aboukhadijeh <https://feross.org>
  * @license  MIT
- */var _t=dr(),Ee=pr(),xr=typeof Symbol=="function"&&typeof Symbol.for=="function"?Symbol.for("nodejs.util.inspect.custom"):null;Ie.Buffer=m;Ie.SlowBuffer=ci;Ie.INSPECT_MAX_BYTES=50;var $e=2147483647;Ie.kMaxLength=$e;m.TYPED_ARRAY_SUPPORT=ri();!m.TYPED_ARRAY_SUPPORT&&typeof console<"u"&&typeof console.error=="function"&&console.error("This browser lacks typed array (Uint8Array) support which is required by `buffer` v5.x. Use `buffer` v4.x if you require old browser support.");function ri(){try{let r=new Uint8Array(1),e={foo:function(){return 42}};return Object.setPrototypeOf(e,Uint8Array.prototype),Object.setPrototypeOf(r,e),r.foo()===42}catch{return!1}}Object.defineProperty(m.prototype,"parent",{enumerable:!0,get:function(){if(m.isBuffer(this))return this.buffer}});Object.defineProperty(m.prototype,"offset",{enumerable:!0,get:function(){if(m.isBuffer(this))return this.byteOffset}});function ue(r){if(r>$e)throw new RangeError('The value "'+r+'" is invalid for option "size"');let e=new Uint8Array(r);return Object.setPrototypeOf(e,m.prototype),e}function m(r,e,t){if(typeof r=="number"){if(typeof e=="string")throw new TypeError('The "string" argument must be of type string. Received type number');return At(r)}return br(r,e,t)}m.poolSize=8192;function br(r,e,t){if(typeof r=="string")return ii(r,e);if(ArrayBuffer.isView(r))return oi(r);if(r==null)throw new TypeError("The first argument must be one of type string, Buffer, ArrayBuffer, Array, or Array-like Object. Received type "+typeof r);if(ce(r,ArrayBuffer)||r&&ce(r.buffer,ArrayBuffer)||typeof SharedArrayBuffer<"u"&&(ce(r,SharedArrayBuffer)||r&&ce(r.buffer,SharedArrayBuffer)))return Bt(r,e,t);if(typeof r=="number")throw new TypeError('The "value" argument must not be of type number. Received type number');let n=r.valueOf&&r.valueOf();if(n!=null&&n!==r)return m.from(n,e,t);let i=ai(r);if(i)return i;if(typeof Symbol<"u"&&Symbol.toPrimitive!=null&&typeof r[Symbol.toPrimitive]=="function")return m.from(r[Symbol.toPrimitive]("string"),e,t);throw new TypeError("The first argument must be one of type string, Buffer, ArrayBuffer, Array, or Array-like Object. Received type "+typeof r)}m.from=function(r,e,t){return br(r,e,t)};Object.setPrototypeOf(m.prototype,Uint8Array.prototype);Object.setPrototypeOf(m,Uint8Array);function vr(r){if(typeof r!="number")throw new TypeError('"size" argument must be of type number');if(r<0)throw new RangeError('The value "'+r+'" is invalid for option "size"')}function ni(r,e,t){return vr(r),r<=0?ue(r):e!==void 0?typeof t=="string"?ue(r).fill(e,t):ue(r).fill(e):ue(r)}m.alloc=function(r,e,t){return ni(r,e,t)};function At(r){return vr(r),ue(r<0?0:Ct(r)|0)}m.allocUnsafe=function(r){return At(r)};m.allocUnsafeSlow=function(r){return At(r)};function ii(r,e){if((typeof e!="string"||e==="")&&(e="utf8"),!m.isEncoding(e))throw new TypeError("Unknown encoding: "+e);let t=wr(r,e)|0,n=ue(t),i=n.write(r,e);return i!==t&&(n=n.slice(0,i)),n}function Et(r){let e=r.length<0?0:Ct(r.length)|0,t=ue(e);for(let n=0;n<e;n+=1)t[n]=r[n]&255;return t}function oi(r){if(ce(r,Uint8Array)){let e=new Uint8Array(r);return Bt(e.buffer,e.byteOffset,e.byteLength)}return Et(r)}function Bt(r,e,t){if(e<0||r.byteLength<e)throw new RangeError('"offset" is outside of buffer bounds');if(r.byteLength<e+(t||0))throw new RangeError('"length" is outside of buffer bounds');let n;return e===void 0&&t===void 0?n=new Uint8Array(r):t===void 0?n=new Uint8Array(r,e):n=new Uint8Array(r,e,t),Object.setPrototypeOf(n,m.prototype),n}function ai(r){if(m.isBuffer(r)){let e=Ct(r.length)|0,t=ue(e);return t.length===0||r.copy(t,0,0,e),t}if(r.length!==void 0)return typeof r.length!="number"||Ut(r.length)?ue(0):Et(r);if(r.type==="Buffer"&&Array.isArray(r.data))return Et(r.data)}function Ct(r){if(r>=$e)throw new RangeError("Attempt to allocate Buffer larger than maximum size: 0x"+$e.toString(16)+" bytes");return r|0}function ci(r){return+r!=r&&(r=0),m.alloc(+r)}m.isBuffer=function(e){return e!=null&&e._isBuffer===!0&&e!==m.prototype};m.compare=function(e,t){if(ce(e,Uint8Array)&&(e=m.from(e,e.offset,e.byteLength)),ce(t,Uint8Array)&&(t=m.from(t,t.offset,t.byteLength)),!m.isBuffer(e)||!m.isBuffer(t))throw new TypeError('The "buf1", "buf2" arguments must be one of type Buffer or Uint8Array');if(e===t)return 0;let n=e.length,i=t.length;for(let o=0,a=Math.min(n,i);o<a;++o)if(e[o]!==t[o]){n=e[o],i=t[o];break}return n<i?-1:i<n?1:0};m.isEncoding=function(e){switch(String(e).toLowerCase()){case"hex":case"utf8":case"utf-8":case"ascii":case"latin1":case"binary":case"base64":case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return!0;default:return!1}};m.concat=function(e,t){if(!Array.isArray(e))throw new TypeError('"list" argument must be an Array of Buffers');if(e.length===0)return m.alloc(0);let n;if(t===void 0)for(t=0,n=0;n<e.length;++n)t+=e[n].length;let i=m.allocUnsafe(t),o=0;for(n=0;n<e.length;++n){let a=e[n];if(ce(a,Uint8Array))o+a.length>i.length?(m.isBuffer(a)||(a=m.from(a)),a.copy(i,o)):Uint8Array.prototype.set.call(i,a,o);else if(m.isBuffer(a))a.copy(i,o);else throw new TypeError('"list" argument must be an Array of Buffers');o+=a.length}return i};function wr(r,e){if(m.isBuffer(r))return r.length;if(ArrayBuffer.isView(r)||ce(r,ArrayBuffer))return r.byteLength;if(typeof r!="string")throw new TypeError('The "string" argument must be one of type string, Buffer, or ArrayBuffer. Received type '+typeof r);let t=r.length,n=arguments.length>2&&arguments[2]===!0;if(!n&&t===0)return 0;let i=!1;for(;;)switch(e){case"ascii":case"latin1":case"binary":return t;case"utf8":case"utf-8":return It(r).length;case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return t*2;case"hex":return t>>>1;case"base64":return Fr(r).length;default:if(i)return n?-1:It(r).length;e=(""+e).toLowerCase(),i=!0}}m.byteLength=wr;function si(r,e,t){let n=!1;if((e===void 0||e<0)&&(e=0),e>this.length||((t===void 0||t>this.length)&&(t=this.length),t<=0)||(t>>>=0,e>>>=0,t<=e))return"";for(r||(r="utf8");;)switch(r){case"hex":return mi(this,e,t);case"utf8":case"utf-8":return Er(this,e,t);case"ascii":return yi(this,e,t);case"latin1":case"binary":return gi(this,e,t);case"base64":return pi(this,e,t);case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return bi(this,e,t);default:if(n)throw new TypeError("Unknown encoding: "+r);r=(r+"").toLowerCase(),n=!0}}m.prototype._isBuffer=!0;function ye(r,e,t){let n=r[e];r[e]=r[t],r[t]=n}m.prototype.swap16=function(){let e=this.length;if(e%2!==0)throw new RangeError("Buffer size must be a multiple of 16-bits");for(let t=0;t<e;t+=2)ye(this,t,t+1);return this};m.prototype.swap32=function(){let e=this.length;if(e%4!==0)throw new RangeError("Buffer size must be a multiple of 32-bits");for(let t=0;t<e;t+=4)ye(this,t,t+3),ye(this,t+1,t+2);return this};m.prototype.swap64=function(){let e=this.length;if(e%8!==0)throw new RangeError("Buffer size must be a multiple of 64-bits");for(let t=0;t<e;t+=8)ye(this,t,t+7),ye(this,t+1,t+6),ye(this,t+2,t+5),ye(this,t+3,t+4);return this};m.prototype.toString=function(){let e=this.length;return e===0?"":arguments.length===0?Er(this,0,e):si.apply(this,arguments)};m.prototype.toLocaleString=m.prototype.toString;m.prototype.equals=function(e){if(!m.isBuffer(e))throw new TypeError("Argument must be a Buffer");return this===e?!0:m.compare(this,e)===0};m.prototype.inspect=function(){let e="",t=Ie.INSPECT_MAX_BYTES;return e=this.toString("hex",0,t).replace(/(.{2})/g,"$1 ").trim(),this.length>t&&(e+=" ... "),"<Buffer "+e+">"};xr&&(m.prototype[xr]=m.prototype.inspect);m.prototype.compare=function(e,t,n,i,o){if(ce(e,Uint8Array)&&(e=m.from(e,e.offset,e.byteLength)),!m.isBuffer(e))throw new TypeError('The "target" argument must be one of type Buffer or Uint8Array. Received type '+typeof e);if(t===void 0&&(t=0),n===void 0&&(n=e?e.length:0),i===void 0&&(i=0),o===void 0&&(o=this.length),t<0||n>e.length||i<0||o>this.length)throw new RangeError("out of range index");if(i>=o&&t>=n)return 0;if(i>=o)return-1;if(t>=n)return 1;if(t>>>=0,n>>>=0,i>>>=0,o>>>=0,this===e)return 0;let a=o-i,c=n-t,s=Math.min(a,c),u=this.slice(i,o),f=e.slice(t,n);for(let h=0;h<s;++h)if(u[h]!==f[h]){a=u[h],c=f[h];break}return a<c?-1:c<a?1:0};function _r(r,e,t,n,i){if(r.length===0)return-1;if(typeof t=="string"?(n=t,t=0):t>2147483647?t=2147483647:t<-2147483648&&(t=-2147483648),t=+t,Ut(t)&&(t=i?0:r.length-1),t<0&&(t=r.length+t),t>=r.length){if(i)return-1;t=r.length-1}else if(t<0)if(i)t=0;else return-1;if(typeof e=="string"&&(e=m.from(e,n)),m.isBuffer(e))return e.length===0?-1:yr(r,e,t,n,i);if(typeof e=="number")return e=e&255,typeof Uint8Array.prototype.indexOf=="function"?i?Uint8Array.prototype.indexOf.call(r,e,t):Uint8Array.prototype.lastIndexOf.call(r,e,t):yr(r,[e],t,n,i);throw new TypeError("val must be string, number or Buffer")}function yr(r,e,t,n,i){let o=1,a=r.length,c=e.length;if(n!==void 0&&(n=String(n).toLowerCase(),n==="ucs2"||n==="ucs-2"||n==="utf16le"||n==="utf-16le")){if(r.length<2||e.length<2)return-1;o=2,a/=2,c/=2,t/=2}function s(f,h){return o===1?f[h]:f.readUInt16BE(h*o)}let u;if(i){let f=-1;for(u=t;u<a;u++)if(s(r,u)===s(e,f===-1?0:u-f)){if(f===-1&&(f=u),u-f+1===c)return f*o}else f!==-1&&(u-=u-f),f=-1}else for(t+c>a&&(t=a-c),u=t;u>=0;u--){let f=!0;for(let h=0;h<c;h++)if(s(r,u+h)!==s(e,h)){f=!1;break}if(f)return u}return-1}m.prototype.includes=function(e,t,n){return this.indexOf(e,t,n)!==-1};m.prototype.indexOf=function(e,t,n){return _r(this,e,t,n,!0)};m.prototype.lastIndexOf=function(e,t,n){return _r(this,e,t,n,!1)};function fi(r,e,t,n){t=Number(t)||0;let i=r.length-t;n?(n=Number(n),n>i&&(n=i)):n=i;let o=e.length;n>o/2&&(n=o/2);let a;for(a=0;a<n;++a){let c=parseInt(e.substr(a*2,2),16);if(Ut(c))return a;r[t+a]=c}return a}function ui(r,e,t,n){return We(It(e,r.length-t),r,t,n)}function hi(r,e,t,n){return We(Ei(e),r,t,n)}function li(r,e,t,n){return We(Fr(e),r,t,n)}function di(r,e,t,n){return We(Bi(e,r.length-t),r,t,n)}m.prototype.write=function(e,t,n,i){if(t===void 0)i="utf8",n=this.length,t=0;else if(n===void 0&&typeof t=="string")i=t,n=this.length,t=0;else if(isFinite(t))t=t>>>0,isFinite(n)?(n=n>>>0,i===void 0&&(i="utf8")):(i=n,n=void 0);else throw new Error("Buffer.write(string, encoding, offset[, length]) is no longer supported");let o=this.length-t;if((n===void 0||n>o)&&(n=o),e.length>0&&(n<0||t<0)||t>this.length)throw new RangeError("Attempt to write outside buffer bounds");i||(i="utf8");let a=!1;for(;;)switch(i){case"hex":return fi(this,e,t,n);case"utf8":case"utf-8":return ui(this,e,t,n);case"ascii":case"latin1":case"binary":return hi(this,e,t,n);case"base64":return li(this,e,t,n);case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return di(this,e,t,n);default:if(a)throw new TypeError("Unknown encoding: "+i);i=(""+i).toLowerCase(),a=!0}};m.prototype.toJSON=function(){return{type:"Buffer",data:Array.prototype.slice.call(this._arr||this,0)}};function pi(r,e,t){return e===0&&t===r.length?_t.fromByteArray(r):_t.fromByteArray(r.slice(e,t))}function Er(r,e,t){t=Math.min(r.length,t);let n=[],i=e;for(;i<t;){let o=r[i],a=null,c=o>239?4:o>223?3:o>191?2:1;if(i+c<=t){let s,u,f,h;switch(c){case 1:o<128&&(a=o);break;case 2:s=r[i+1],(s&192)===128&&(h=(o&31)<<6|s&63,h>127&&(a=h));break;case 3:s=r[i+1],u=r[i+2],(s&192)===128&&(u&192)===128&&(h=(o&15)<<12|(s&63)<<6|u&63,h>2047&&(h<55296||h>57343)&&(a=h));break;case 4:s=r[i+1],u=r[i+2],f=r[i+3],(s&192)===128&&(u&192)===128&&(f&192)===128&&(h=(o&15)<<18|(s&63)<<12|(u&63)<<6|f&63,h>65535&&h<1114112&&(a=h))}}a===null?(a=65533,c=1):a>65535&&(a-=65536,n.push(a>>>10&1023|55296),a=56320|a&1023),n.push(a),i+=c}return xi(n)}var gr=4096;function xi(r){let e=r.length;if(e<=gr)return String.fromCharCode.apply(String,r);let t="",n=0;for(;n<e;)t+=String.fromCharCode.apply(String,r.slice(n,n+=gr));return t}function yi(r,e,t){let n="";t=Math.min(r.length,t);for(let i=e;i<t;++i)n+=String.fromCharCode(r[i]&127);return n}function gi(r,e,t){let n="";t=Math.min(r.length,t);for(let i=e;i<t;++i)n+=String.fromCharCode(r[i]);return n}function mi(r,e,t){let n=r.length;(!e||e<0)&&(e=0),(!t||t<0||t>n)&&(t=n);let i="";for(let o=e;o<t;++o)i+=Ii[r[o]];return i}function bi(r,e,t){let n=r.slice(e,t),i="";for(let o=0;o<n.length-1;o+=2)i+=String.fromCharCode(n[o]+n[o+1]*256);return i}m.prototype.slice=function(e,t){let n=this.length;e=~~e,t=t===void 0?n:~~t,e<0?(e+=n,e<0&&(e=0)):e>n&&(e=n),t<0?(t+=n,t<0&&(t=0)):t>n&&(t=n),t<e&&(t=e);let i=this.subarray(e,t);return Object.setPrototypeOf(i,m.prototype),i};function j(r,e,t){if(r%1!==0||r<0)throw new RangeError("offset is not uint");if(r+e>t)throw new RangeError("Trying to access beyond buffer length")}m.prototype.readUintLE=m.prototype.readUIntLE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e],o=1,a=0;for(;++a<t&&(o*=256);)i+=this[e+a]*o;return i};m.prototype.readUintBE=m.prototype.readUIntBE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e+--t],o=1;for(;t>0&&(o*=256);)i+=this[e+--t]*o;return i};m.prototype.readUint8=m.prototype.readUInt8=function(e,t){return e=e>>>0,t||j(e,1,this.length),this[e]};m.prototype.readUint16LE=m.prototype.readUInt16LE=function(e,t){return e=e>>>0,t||j(e,2,this.length),this[e]|this[e+1]<<8};m.prototype.readUint16BE=m.prototype.readUInt16BE=function(e,t){return e=e>>>0,t||j(e,2,this.length),this[e]<<8|this[e+1]};m.prototype.readUint32LE=m.prototype.readUInt32LE=function(e,t){return e=e>>>0,t||j(e,4,this.length),(this[e]|this[e+1]<<8|this[e+2]<<16)+this[e+3]*16777216};m.prototype.readUint32BE=m.prototype.readUInt32BE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]*16777216+(this[e+1]<<16|this[e+2]<<8|this[e+3])};m.prototype.readBigUInt64LE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=t+this[++e]*2**8+this[++e]*2**16+this[++e]*2**24,o=this[++e]+this[++e]*2**8+this[++e]*2**16+n*2**24;return BigInt(i)+(BigInt(o)<<BigInt(32))});m.prototype.readBigUInt64BE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=t*2**24+this[++e]*2**16+this[++e]*2**8+this[++e],o=this[++e]*2**24+this[++e]*2**16+this[++e]*2**8+n;return(BigInt(i)<<BigInt(32))+BigInt(o)});m.prototype.readIntLE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e],o=1,a=0;for(;++a<t&&(o*=256);)i+=this[e+a]*o;return o*=128,i>=o&&(i-=Math.pow(2,8*t)),i};m.prototype.readIntBE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=t,o=1,a=this[e+--i];for(;i>0&&(o*=256);)a+=this[e+--i]*o;return o*=128,a>=o&&(a-=Math.pow(2,8*t)),a};m.prototype.readInt8=function(e,t){return e=e>>>0,t||j(e,1,this.length),this[e]&128?(255-this[e]+1)*-1:this[e]};m.prototype.readInt16LE=function(e,t){e=e>>>0,t||j(e,2,this.length);let n=this[e]|this[e+1]<<8;return n&32768?n|4294901760:n};m.prototype.readInt16BE=function(e,t){e=e>>>0,t||j(e,2,this.length);let n=this[e+1]|this[e]<<8;return n&32768?n|4294901760:n};m.prototype.readInt32LE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]|this[e+1]<<8|this[e+2]<<16|this[e+3]<<24};m.prototype.readInt32BE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]<<24|this[e+1]<<16|this[e+2]<<8|this[e+3]};m.prototype.readBigInt64LE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=this[e+4]+this[e+5]*2**8+this[e+6]*2**16+(n<<24);return(BigInt(i)<<BigInt(32))+BigInt(t+this[++e]*2**8+this[++e]*2**16+this[++e]*2**24)});m.prototype.readBigInt64BE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=(t<<24)+this[++e]*2**16+this[++e]*2**8+this[++e];return(BigInt(i)<<BigInt(32))+BigInt(this[++e]*2**24+this[++e]*2**16+this[++e]*2**8+n)});m.prototype.readFloatLE=function(e,t){return e=e>>>0,t||j(e,4,this.length),Ee.read(this,e,!0,23,4)};m.prototype.readFloatBE=function(e,t){return e=e>>>0,t||j(e,4,this.length),Ee.read(this,e,!1,23,4)};m.prototype.readDoubleLE=function(e,t){return e=e>>>0,t||j(e,8,this.length),Ee.read(this,e,!0,52,8)};m.prototype.readDoubleBE=function(e,t){return e=e>>>0,t||j(e,8,this.length),Ee.read(this,e,!1,52,8)};function V(r,e,t,n,i,o){if(!m.isBuffer(r))throw new TypeError('"buffer" argument must be a Buffer instance');if(e>i||e<o)throw new RangeError('"value" argument is out of bounds');if(t+n>r.length)throw new RangeError("Index out of range")}m.prototype.writeUintLE=m.prototype.writeUIntLE=function(e,t,n,i){if(e=+e,t=t>>>0,n=n>>>0,!i){let c=Math.pow(2,8*n)-1;V(this,e,t,n,c,0)}let o=1,a=0;for(this[t]=e&255;++a<n&&(o*=256);)this[t+a]=e/o&255;return t+n};m.prototype.writeUintBE=m.prototype.writeUIntBE=function(e,t,n,i){if(e=+e,t=t>>>0,n=n>>>0,!i){let c=Math.pow(2,8*n)-1;V(this,e,t,n,c,0)}let o=n-1,a=1;for(this[t+o]=e&255;--o>=0&&(a*=256);)this[t+o]=e/a&255;return t+n};m.prototype.writeUint8=m.prototype.writeUInt8=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,1,255,0),this[t]=e&255,t+1};m.prototype.writeUint16LE=m.prototype.writeUInt16LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,65535,0),this[t]=e&255,this[t+1]=e>>>8,t+2};m.prototype.writeUint16BE=m.prototype.writeUInt16BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,65535,0),this[t]=e>>>8,this[t+1]=e&255,t+2};m.prototype.writeUint32LE=m.prototype.writeUInt32LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,4294967295,0),this[t+3]=e>>>24,this[t+2]=e>>>16,this[t+1]=e>>>8,this[t]=e&255,t+4};m.prototype.writeUint32BE=m.prototype.writeUInt32BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,4294967295,0),this[t]=e>>>24,this[t+1]=e>>>16,this[t+2]=e>>>8,this[t+3]=e&255,t+4};function Br(r,e,t,n,i){Ur(e,n,i,r,t,7);let o=Number(e&BigInt(4294967295));r[t++]=o,o=o>>8,r[t++]=o,o=o>>8,r[t++]=o,o=o>>8,r[t++]=o;let a=Number(e>>BigInt(32)&BigInt(4294967295));return r[t++]=a,a=a>>8,r[t++]=a,a=a>>8,r[t++]=a,a=a>>8,r[t++]=a,t}function Ir(r,e,t,n,i){Ur(e,n,i,r,t,7);let o=Number(e&BigInt(4294967295));r[t+7]=o,o=o>>8,r[t+6]=o,o=o>>8,r[t+5]=o,o=o>>8,r[t+4]=o;let a=Number(e>>BigInt(32)&BigInt(4294967295));return r[t+3]=a,a=a>>8,r[t+2]=a,a=a>>8,r[t+1]=a,a=a>>8,r[t]=a,t+8}m.prototype.writeBigUInt64LE=pe(function(e,t=0){return Br(this,e,t,BigInt(0),BigInt("0xffffffffffffffff"))});m.prototype.writeBigUInt64BE=pe(function(e,t=0){return Ir(this,e,t,BigInt(0),BigInt("0xffffffffffffffff"))});m.prototype.writeIntLE=function(e,t,n,i){if(e=+e,t=t>>>0,!i){let s=Math.pow(2,8*n-1);V(this,e,t,n,s-1,-s)}let o=0,a=1,c=0;for(this[t]=e&255;++o<n&&(a*=256);)e<0&&c===0&&this[t+o-1]!==0&&(c=1),this[t+o]=(e/a>>0)-c&255;return t+n};m.prototype.writeIntBE=function(e,t,n,i){if(e=+e,t=t>>>0,!i){let s=Math.pow(2,8*n-1);V(this,e,t,n,s-1,-s)}let o=n-1,a=1,c=0;for(this[t+o]=e&255;--o>=0&&(a*=256);)e<0&&c===0&&this[t+o+1]!==0&&(c=1),this[t+o]=(e/a>>0)-c&255;return t+n};m.prototype.writeInt8=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,1,127,-128),e<0&&(e=255+e+1),this[t]=e&255,t+1};m.prototype.writeInt16LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,32767,-32768),this[t]=e&255,this[t+1]=e>>>8,t+2};m.prototype.writeInt16BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,32767,-32768),this[t]=e>>>8,this[t+1]=e&255,t+2};m.prototype.writeInt32LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,2147483647,-2147483648),this[t]=e&255,this[t+1]=e>>>8,this[t+2]=e>>>16,this[t+3]=e>>>24,t+4};m.prototype.writeInt32BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,2147483647,-2147483648),e<0&&(e=4294967295+e+1),this[t]=e>>>24,this[t+1]=e>>>16,this[t+2]=e>>>8,this[t+3]=e&255,t+4};m.prototype.writeBigInt64LE=pe(function(e,t=0){return Br(this,e,t,-BigInt("0x8000000000000000"),BigInt("0x7fffffffffffffff"))});m.prototype.writeBigInt64BE=pe(function(e,t=0){return Ir(this,e,t,-BigInt("0x8000000000000000"),BigInt("0x7fffffffffffffff"))});function Ar(r,e,t,n,i,o){if(t+n>r.length)throw new RangeError("Index out of range");if(t<0)throw new RangeError("Index out of range")}function Cr(r,e,t,n,i){return e=+e,t=t>>>0,i||Ar(r,e,t,4,34028234663852886e22,-34028234663852886e22),Ee.write(r,e,t,n,23,4),t+4}m.prototype.writeFloatLE=function(e,t,n){return Cr(this,e,t,!0,n)};m.prototype.writeFloatBE=function(e,t,n){return Cr(this,e,t,!1,n)};function Sr(r,e,t,n,i){return e=+e,t=t>>>0,i||Ar(r,e,t,8,17976931348623157e292,-17976931348623157e292),Ee.write(r,e,t,n,52,8),t+8}m.prototype.writeDoubleLE=function(e,t,n){return Sr(this,e,t,!0,n)};m.prototype.writeDoubleBE=function(e,t,n){return Sr(this,e,t,!1,n)};m.prototype.copy=function(e,t,n,i){if(!m.isBuffer(e))throw new TypeError("argument should be a Buffer");if(n||(n=0),!i&&i!==0&&(i=this.length),t>=e.length&&(t=e.length),t||(t=0),i>0&&i<n&&(i=n),i===n||e.length===0||this.length===0)return 0;if(t<0)throw new RangeError("targetStart out of bounds");if(n<0||n>=this.length)throw new RangeError("Index out of range");if(i<0)throw new RangeError("sourceEnd out of bounds");i>this.length&&(i=this.length),e.length-t<i-n&&(i=e.length-t+n);let o=i-n;return this===e&&typeof Uint8Array.prototype.copyWithin=="function"?this.copyWithin(t,n,i):Uint8Array.prototype.set.call(e,this.subarray(n,i),t),o};m.prototype.fill=function(e,t,n,i){if(typeof e=="string"){if(typeof t=="string"?(i=t,t=0,n=this.length):typeof n=="string"&&(i=n,n=this.length),i!==void 0&&typeof i!="string")throw new TypeError("encoding must be a string");if(typeof i=="string"&&!m.isEncoding(i))throw new TypeError("Unknown encoding: "+i);if(e.length===1){let a=e.charCodeAt(0);(i==="utf8"&&a<128||i==="latin1")&&(e=a)}}else typeof e=="number"?e=e&255:typeof e=="boolean"&&(e=Number(e));if(t<0||this.length<t||this.length<n)throw new RangeError("Out of range index");if(n<=t)return this;t=t>>>0,n=n===void 0?this.length:n>>>0,e||(e=0);let o;if(typeof e=="number")for(o=t;o<n;++o)this[o]=e;else{let a=m.isBuffer(e)?e:m.from(e,i),c=a.length;if(c===0)throw new TypeError('The value "'+e+'" is invalid for argument "value"');for(o=0;o<n-t;++o)this[o+t]=a[o%c]}return this};var _e={};function St(r,e,t){_e[r]=class extends t{constructor(){super(),Object.defineProperty(this,"message",{value:e.apply(this,arguments),writable:!0,configurable:!0}),this.name=`${this.name} [${r}]`,this.stack,delete this.name}get code(){return r}set code(i){Object.defineProperty(this,"code",{configurable:!0,enumerable:!0,value:i,writable:!0})}toString(){return`${this.name} [${r}]: ${this.message}`}}}St("ERR_BUFFER_OUT_OF_BOUNDS",function(r){return r?`${r} is outside of buffer bounds`:"Attempt to access memory outside buffer bounds"},RangeError);St("ERR_INVALID_ARG_TYPE",function(r,e){return`The "${r}" argument must be of type number. Received type ${typeof e}`},TypeError);St("ERR_OUT_OF_RANGE",function(r,e,t){let n=`The value of "${r}" is out of range.`,i=t;return Number.isInteger(t)&&Math.abs(t)>2**32?i=mr(String(t)):typeof t=="bigint"&&(i=String(t),(t>BigInt(2)**BigInt(32)||t<-(BigInt(2)**BigInt(32)))&&(i=mr(i)),i+="n"),n+=` It must be ${e}. Received ${i}`,n},RangeError);function mr(r){let e="",t=r.length,n=r[0]==="-"?1:0;for(;t>=n+4;t-=3)e=`_${r.slice(t-3,t)}${e}`;return`${r.slice(0,t)}${e}`}function vi(r,e,t){Be(e,"offset"),(r[e]===void 0||r[e+t]===void 0)&&Le(e,r.length-(t+1))}function Ur(r,e,t,n,i,o){if(r>t||r<e){let a=typeof e=="bigint"?"n":"",c;throw o>3?e===0||e===BigInt(0)?c=`>= 0${a} and < 2${a} ** ${(o+1)*8}${a}`:c=`>= -(2${a} ** ${(o+1)*8-1}${a}) and < 2 ** ${(o+1)*8-1}${a}`:c=`>= ${e}${a} and <= ${t}${a}`,new _e.ERR_OUT_OF_RANGE("value",c,r)}vi(n,i,o)}function Be(r,e){if(typeof r!="number")throw new _e.ERR_INVALID_ARG_TYPE(e,"number",r)}function Le(r,e,t){throw Math.floor(r)!==r?(Be(r,t),new _e.ERR_OUT_OF_RANGE(t||"offset","an integer",r)):e<0?new _e.ERR_BUFFER_OUT_OF_BOUNDS:new _e.ERR_OUT_OF_RANGE(t||"offset",`>= ${t?1:0} and <= ${e}`,r)}var wi=/[^+/0-9A-Za-z-_]/g;function _i(r){if(r=r.split("=")[0],r=r.trim().replace(wi,""),r.length<2)return"";for(;r.length%4!==0;)r=r+"=";return r}function It(r,e){e=e||1/0;let t,n=r.length,i=null,o=[];for(let a=0;a<n;++a){if(t=r.charCodeAt(a),t>55295&&t<57344){if(!i){if(t>56319){(e-=3)>-1&&o.push(239,191,189);continue}else if(a+1===n){(e-=3)>-1&&o.push(239,191,189);continue}i=t;continue}if(t<56320){(e-=3)>-1&&o.push(239,191,189),i=t;continue}t=(i-55296<<10|t-56320)+65536}else i&&(e-=3)>-1&&o.push(239,191,189);if(i=null,t<128){if((e-=1)<0)break;o.push(t)}else if(t<2048){if((e-=2)<0)break;o.push(t>>6|192,t&63|128)}else if(t<65536){if((e-=3)<0)break;o.push(t>>12|224,t>>6&63|128,t&63|128)}else if(t<1114112){if((e-=4)<0)break;o.push(t>>18|240,t>>12&63|128,t>>6&63|128,t&63|128)}else throw new Error("Invalid code point")}return o}function Ei(r){let e=[];for(let t=0;t<r.length;++t)e.push(r.charCodeAt(t)&255);return e}function Bi(r,e){let t,n,i,o=[];for(let a=0;a<r.length&&!((e-=2)<0);++a)t=r.charCodeAt(a),n=t>>8,i=t%256,o.push(i),o.push(n);return o}function Fr(r){return _t.toByteArray(_i(r))}function We(r,e,t,n){let i;for(i=0;i<n&&!(i+t>=e.length||i>=r.length);++i)e[i+t]=r[i];return i}function ce(r,e){return r instanceof e||r!=null&&r.constructor!=null&&r.constructor.name!=null&&r.constructor.name===e.name}function Ut(r){return r!==r}var Ii=(function(){let r="0123456789abcdef",e=new Array(256);for(let t=0;t<16;++t){let n=t*16;for(let i=0;i<16;++i)e[n+i]=r[t]+r[i]}return e})();function pe(r){return typeof BigInt>"u"?Ai:r}function Ai(){throw new Error("BigInt not supported")}});var kr=z(()=>{});var X=z((Ke,Rr)=>{(function(r,e){typeof Ke=="object"?Rr.exports=Ke=e():typeof define=="function"&&define.amd?define([],e):r.CryptoJS=e()})(Ke,function(){var r=r||(function(e,t){var n;if(typeof window<"u"&&window.crypto&&(n=window.crypto),typeof self<"u"&&self.crypto&&(n=self.crypto),typeof globalThis<"u"&&globalThis.crypto&&(n=globalThis.crypto),!n&&typeof window<"u"&&window.msCrypto&&(n=window.msCrypto),!n&&typeof global<"u"&&global.crypto&&(n=global.crypto),!n&&typeof Xt=="function")try{n=kr()}catch{}var i=function(){if(n){if(typeof n.getRandomValues=="function")try{return n.getRandomValues(new Uint32Array(1))[0]}catch{}if(typeof n.randomBytes=="function")try{return n.randomBytes(4).readInt32LE()}catch{}}throw new Error("Native crypto module could not be used to get secure random number.")},o=Object.create||(function(){function l(){}return function(p){var g;return l.prototype=p,g=new l,l.prototype=null,g}})(),a={},c=a.lib={},s=c.Base=(function(){return{extend:function(l){var p=o(this);return l&&p.mixIn(l),(!p.hasOwnProperty("init")||this.init===p.init)&&(p.init=function(){p.$super.init.apply(this,arguments)}),p.init.prototype=p,p.$super=this,p},create:function(){var l=this.extend();return l.init.apply(l,arguments),l},init:function(){},mixIn:function(l){for(var p in l)l.hasOwnProperty(p)&&(this[p]=l[p]);l.hasOwnProperty("toString")&&(this.toString=l.toString)},clone:function(){return this.init.prototype.extend(this)}}})(),u=c.WordArray=s.extend({init:function(l,p){l=this.words=l||[],p!=t?this.sigBytes=p:this.sigBytes=l.length*4},toString:function(l){return(l||h).stringify(this)},concat:function(l){var p=this.words,g=l.words,v=this.sigBytes,U=l.sigBytes;if(this.clamp(),v%4)for(var R=0;R<U;R++){var L=g[R>>>2]>>>24-R%4*8&255;p[v+R>>>2]|=L<<24-(v+R)%4*8}else for(var N=0;N<U;N+=4)p[v+N>>>2]=g[N>>>2];return this.sigBytes+=U,this},clamp:function(){var l=this.words,p=this.sigBytes;l[p>>>2]&=4294967295<<32-p%4*8,l.length=e.ceil(p/4)},clone:function(){var l=s.clone.call(this);return l.words=this.words.slice(0),l},random:function(l){for(var p=[],g=0;g<l;g+=4)p.push(i());return new u.init(p,l)}}),f=a.enc={},h=f.Hex={stringify:function(l){for(var p=l.words,g=l.sigBytes,v=[],U=0;U<g;U++){var R=p[U>>>2]>>>24-U%4*8&255;v.push((R>>>4).toString(16)),v.push((R&15).toString(16))}return v.join("")},parse:function(l){for(var p=l.length,g=[],v=0;v<p;v+=2)g[v>>>3]|=parseInt(l.substr(v,2),16)<<24-v%8*4;return new u.init(g,p/2)}},d=f.Latin1={stringify:function(l){for(var p=l.words,g=l.sigBytes,v=[],U=0;U<g;U++){var R=p[U>>>2]>>>24-U%4*8&255;v.push(String.fromCharCode(R))}return v.join("")},parse:function(l){for(var p=l.length,g=[],v=0;v<p;v++)g[v>>>2]|=(l.charCodeAt(v)&255)<<24-v%4*8;return new u.init(g,p)}},x=f.Utf8={stringify:function(l){try{return decodeURIComponent(escape(d.stringify(l)))}catch{throw new Error("Malformed UTF-8 data")}},parse:function(l){return d.parse(unescape(encodeURIComponent(l)))}},y=c.BufferedBlockAlgorithm=s.extend({reset:function(){this._data=new u.init,this._nDataBytes=0},_append:function(l){typeof l=="string"&&(l=x.parse(l)),this._data.concat(l),this._nDataBytes+=l.sigBytes},_process:function(l){var p,g=this._data,v=g.words,U=g.sigBytes,R=this.blockSize,L=R*4,N=U/L;l?N=e.ceil(N):N=e.max((N|0)-this._minBufferSize,0);var k=N*R,T=e.min(k*4,U);if(k){for(var b=0;b<k;b+=R)this._doProcessBlock(v,b);p=v.splice(0,k),g.sigBytes-=T}return new u.init(p,T)},clone:function(){var l=s.clone.call(this);return l._data=this._data.clone(),l},_minBufferSize:0}),I=c.Hasher=y.extend({cfg:s.extend(),init:function(l){this.cfg=this.cfg.extend(l),this.reset()},reset:function(){y.reset.call(this),this._doReset()},update:function(l){return this._append(l),this._process(),this},finalize:function(l){l&&this._append(l);var p=this._doFinalize();return p},blockSize:512/32,_createHelper:function(l){return function(p,g){return new l.init(g).finalize(p)}},_createHmacHelper:function(l){return function(p,g){return new F.HMAC.init(l,g).finalize(p)}}}),F=a.algo={};return a})(Math);return r})});var Ft=z((Ge,Dr)=>{(function(r,e){typeof Ge=="object"?Dr.exports=Ge=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ge,function(r){return(function(e){var t=r,n=t.lib,i=n.WordArray,o=n.Hasher,a=t.algo,c=[];(function(){for(var x=0;x<64;x++)c[x]=e.abs(e.sin(x+1))*4294967296|0})();var s=a.MD5=o.extend({_doReset:function(){this._hash=new i.init([1732584193,4023233417,2562383102,271733878])},_doProcessBlock:function(x,y){for(var I=0;I<16;I++){var F=y+I,l=x[F];x[F]=(l<<8|l>>>24)&16711935|(l<<24|l>>>8)&4278255360}var p=this._hash.words,g=x[y+0],v=x[y+1],U=x[y+2],R=x[y+3],L=x[y+4],N=x[y+5],k=x[y+6],T=x[y+7],b=x[y+8],A=x[y+9],D=x[y+10],w=x[y+11],H=x[y+12],O=x[y+13],P=x[y+14],q=x[y+15],_=p[0],E=p[1],C=p[2],B=p[3];_=u(_,E,C,B,g,7,c[0]),B=u(B,_,E,C,v,12,c[1]),C=u(C,B,_,E,U,17,c[2]),E=u(E,C,B,_,R,22,c[3]),_=u(_,E,C,B,L,7,c[4]),B=u(B,_,E,C,N,12,c[5]),C=u(C,B,_,E,k,17,c[6]),E=u(E,C,B,_,T,22,c[7]),_=u(_,E,C,B,b,7,c[8]),B=u(B,_,E,C,A,12,c[9]),C=u(C,B,_,E,D,17,c[10]),E=u(E,C,B,_,w,22,c[11]),_=u(_,E,C,B,H,7,c[12]),B=u(B,_,E,C,O,12,c[13]),C=u(C,B,_,E,P,17,c[14]),E=u(E,C,B,_,q,22,c[15]),_=f(_,E,C,B,v,5,c[16]),B=f(B,_,E,C,k,9,c[17]),C=f(C,B,_,E,w,14,c[18]),E=f(E,C,B,_,g,20,c[19]),_=f(_,E,C,B,N,5,c[20]),B=f(B,_,E,C,D,9,c[21]),C=f(C,B,_,E,q,14,c[22]),E=f(E,C,B,_,L,20,c[23]),_=f(_,E,C,B,A,5,c[24]),B=f(B,_,E,C,P,9,c[25]),C=f(C,B,_,E,R,14,c[26]),E=f(E,C,B,_,b,20,c[27]),_=f(_,E,C,B,O,5,c[28]),B=f(B,_,E,C,U,9,c[29]),C=f(C,B,_,E,T,14,c[30]),E=f(E,C,B,_,H,20,c[31]),_=h(_,E,C,B,N,4,c[32]),B=h(B,_,E,C,b,11,c[33]),C=h(C,B,_,E,w,16,c[34]),E=h(E,C,B,_,P,23,c[35]),_=h(_,E,C,B,v,4,c[36]),B=h(B,_,E,C,L,11,c[37]),C=h(C,B,_,E,T,16,c[38]),E=h(E,C,B,_,D,23,c[39]),_=h(_,E,C,B,O,4,c[40]),B=h(B,_,E,C,g,11,c[41]),C=h(C,B,_,E,R,16,c[42]),E=h(E,C,B,_,k,23,c[43]),_=h(_,E,C,B,A,4,c[44]),B=h(B,_,E,C,H,11,c[45]),C=h(C,B,_,E,q,16,c[46]),E=h(E,C,B,_,U,23,c[47]),_=d(_,E,C,B,g,6,c[48]),B=d(B,_,E,C,T,10,c[49]),C=d(C,B,_,E,P,15,c[50]),E=d(E,C,B,_,N,21,c[51]),_=d(_,E,C,B,H,6,c[52]),B=d(B,_,E,C,R,10,c[53]),C=d(C,B,_,E,D,15,c[54]),E=d(E,C,B,_,v,21,c[55]),_=d(_,E,C,B,b,6,c[56]),B=d(B,_,E,C,q,10,c[57]),C=d(C,B,_,E,k,15,c[58]),E=d(E,C,B,_,O,21,c[59]),_=d(_,E,C,B,L,6,c[60]),B=d(B,_,E,C,w,10,c[61]),C=d(C,B,_,E,U,15,c[62]),E=d(E,C,B,_,A,21,c[63]),p[0]=p[0]+_|0,p[1]=p[1]+E|0,p[2]=p[2]+C|0,p[3]=p[3]+B|0},_doFinalize:function(){var x=this._data,y=x.words,I=this._nDataBytes*8,F=x.sigBytes*8;y[F>>>5]|=128<<24-F%32;var l=e.floor(I/4294967296),p=I;y[(F+64>>>9<<4)+15]=(l<<8|l>>>24)&16711935|(l<<24|l>>>8)&4278255360,y[(F+64>>>9<<4)+14]=(p<<8|p>>>24)&16711935|(p<<24|p>>>8)&4278255360,x.sigBytes=(y.length+1)*4,this._process();for(var g=this._hash,v=g.words,U=0;U<4;U++){var R=v[U];v[U]=(R<<8|R>>>24)&16711935|(R<<24|R>>>8)&4278255360}return g},clone:function(){var x=o.clone.call(this);return x._hash=this._hash.clone(),x}});function u(x,y,I,F,l,p,g){var v=x+(y&I|~y&F)+l+g;return(v<<p|v>>>32-p)+y}function f(x,y,I,F,l,p,g){var v=x+(y&F|I&~F)+l+g;return(v<<p|v>>>32-p)+y}function h(x,y,I,F,l,p,g){var v=x+(y^I^F)+l+g;return(v<<p|v>>>32-p)+y}function d(x,y,I,F,l,p,g){var v=x+(I^(y|~F))+l+g;return(v<<p|v>>>32-p)+y}t.MD5=o._createHelper(s),t.HmacMD5=o._createHmacHelper(s)})(Math),r.MD5})});var Tr=z((Ye,Nr)=>{(function(r,e){typeof Ye=="object"?Nr.exports=Ye=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ye,function(r){return(function(e){var t=r,n=t.lib,i=n.Base,o=n.WordArray,a=t.x64={},c=a.Word=i.extend({init:function(u,f){this.high=u,this.low=f}}),s=a.WordArray=i.extend({init:function(u,f){u=this.words=u||[],f!=e?this.sigBytes=f:this.sigBytes=u.length*8},toX32:function(){for(var u=this.words,f=u.length,h=[],d=0;d<f;d++){var x=u[d];h.push(x.high),h.push(x.low)}return o.create(h,this.sigBytes)},clone:function(){for(var u=i.clone.call(this),f=u.words=this.words.slice(0),h=f.length,d=0;d<h;d++)f[d]=f[d].clone();return u}})})(),r})});var Hr=z((Xe,Lr)=>{(function(r,e,t){typeof Xe=="object"?Lr.exports=Xe=e(X(),Tr()):typeof define=="function"&&define.amd?define(["./core","./x64-core"],e):e(r.CryptoJS)})(Xe,function(r){return(function(){var e=r,t=e.lib,n=t.Hasher,i=e.x64,o=i.Word,a=i.WordArray,c=e.algo;function s(){return o.create.apply(o,arguments)}var u=[s(1116352408,3609767458),s(1899447441,602891725),s(3049323471,3964484399),s(3921009573,2173295548),s(961987163,4081628472),s(1508970993,3053834265),s(2453635748,2937671579),s(2870763221,3664609560),s(3624381080,2734883394),s(310598401,1164996542),s(607225278,1323610764),s(1426881987,3590304994),s(1925078388,4068182383),s(2162078206,991336113),s(2614888103,633803317),s(3248222580,3479774868),s(3835390401,2666613458),s(4022224774,944711139),s(264347078,2341262773),s(604807628,2007800933),s(770255983,1495990901),s(1249150122,1856431235),s(1555081692,3175218132),s(1996064986,2198950837),s(2554220882,3999719339),s(2821834349,766784016),s(2952996808,2566594879),s(3210313671,3203337956),s(3336571891,1034457026),s(3584528711,2466948901),s(113926993,3758326383),s(338241895,168717936),s(666307205,1188179964),s(773529912,1546045734),s(1294757372,1522805485),s(1396182291,2643833823),s(1695183700,2343527390),s(1986661051,1014477480),s(2177026350,1206759142),s(2456956037,344077627),s(2730485921,1290863460),s(2820302411,3158454273),s(3259730800,3505952657),s(3345764771,106217008),s(3516065817,3606008344),s(3600352804,1432725776),s(4094571909,1467031594),s(275423344,851169720),s(430227734,3100823752),s(506948616,1363258195),s(659060556,3750685593),s(883997877,3785050280),s(958139571,3318307427),s(1322822218,3812723403),s(1537002063,2003034995),s(1747873779,3602036899),s(1955562222,1575990012),s(2024104815,1125592928),s(2227730452,2716904306),s(2361852424,442776044),s(2428436474,593698344),s(2756734187,3733110249),s(3204031479,2999351573),s(3329325298,3815920427),s(3391569614,3928383900),s(3515267271,566280711),s(3940187606,3454069534),s(4118630271,4000239992),s(116418474,1914138554),s(174292421,2731055270),s(289380356,3203993006),s(460393269,320620315),s(685471733,587496836),s(852142971,1086792851),s(1017036298,365543100),s(1126000580,2618297676),s(1288033470,3409855158),s(1501505948,4234509866),s(1607167915,987167468),s(1816402316,1246189591)],f=[];(function(){for(var d=0;d<80;d++)f[d]=s()})();var h=c.SHA512=n.extend({_doReset:function(){this._hash=new a.init([new o.init(1779033703,4089235720),new o.init(3144134277,2227873595),new o.init(1013904242,4271175723),new o.init(2773480762,1595750129),new o.init(1359893119,2917565137),new o.init(2600822924,725511199),new o.init(528734635,4215389547),new o.init(1541459225,327033209)])},_doProcessBlock:function(d,x){for(var y=this._hash.words,I=y[0],F=y[1],l=y[2],p=y[3],g=y[4],v=y[5],U=y[6],R=y[7],L=I.high,N=I.low,k=F.high,T=F.low,b=l.high,A=l.low,D=p.high,w=p.low,H=g.high,O=g.low,P=v.high,q=v.low,_=U.high,E=U.low,C=R.high,B=R.low,Q=L,$=N,Se=k,me=T,Ue=b,be=A,xt=D,Fe=w,ee=H,W=O,Me=P,ke=q,ze=_,Re=E,yt=C,De=B,te=0;te<80;te++){var G,le,qe=f[te];if(te<16)le=qe.high=d[x+te*2]|0,G=qe.low=d[x+te*2+1]|0;else{var Pt=f[te-15],ve=Pt.high,Ne=Pt.low,In=(ve>>>1|Ne<<31)^(ve>>>8|Ne<<24)^ve>>>7,Mt=(Ne>>>1|ve<<31)^(Ne>>>8|ve<<24)^(Ne>>>7|ve<<25),zt=f[te-2],we=zt.high,Te=zt.low,An=(we>>>19|Te<<13)^(we<<3|Te>>>29)^we>>>6,qt=(Te>>>19|we<<13)^(Te<<3|we>>>29)^(Te>>>6|we<<26),jt=f[te-7],Cn=jt.high,Sn=jt.low,Vt=f[te-16],Un=Vt.high,$t=Vt.low;G=Mt+Sn,le=In+Cn+(G>>>0<Mt>>>0?1:0),G=G+qt,le=le+An+(G>>>0<qt>>>0?1:0),G=G+$t,le=le+Un+(G>>>0<$t>>>0?1:0),qe.high=le,qe.low=G}var Fn=ee&Me^~ee&ze,Wt=W&ke^~W&Re,kn=Q&Se^Q&Ue^Se&Ue,Rn=$&me^$&be^me&be,Dn=(Q>>>28|$<<4)^(Q<<30|$>>>2)^(Q<<25|$>>>7),Jt=($>>>28|Q<<4)^($<<30|Q>>>2)^($<<25|Q>>>7),Nn=(ee>>>14|W<<18)^(ee>>>18|W<<14)^(ee<<23|W>>>9),Tn=(W>>>14|ee<<18)^(W>>>18|ee<<14)^(W<<23|ee>>>9),Kt=u[te],Ln=Kt.high,Gt=Kt.low,J=De+Tn,de=yt+Nn+(J>>>0<De>>>0?1:0),J=J+Wt,de=de+Fn+(J>>>0<Wt>>>0?1:0),J=J+Gt,de=de+Ln+(J>>>0<Gt>>>0?1:0),J=J+G,de=de+le+(J>>>0<G>>>0?1:0),Yt=Jt+Rn,Hn=Dn+kn+(Yt>>>0<Jt>>>0?1:0);yt=ze,De=Re,ze=Me,Re=ke,Me=ee,ke=W,W=Fe+J|0,ee=xt+de+(W>>>0<Fe>>>0?1:0)|0,xt=Ue,Fe=be,Ue=Se,be=me,Se=Q,me=$,$=J+Yt|0,Q=de+Hn+($>>>0<J>>>0?1:0)|0}N=I.low=N+$,I.high=L+Q+(N>>>0<$>>>0?1:0),T=F.low=T+me,F.high=k+Se+(T>>>0<me>>>0?1:0),A=l.low=A+be,l.high=b+Ue+(A>>>0<be>>>0?1:0),w=p.low=w+Fe,p.high=D+xt+(w>>>0<Fe>>>0?1:0),O=g.low=O+W,g.high=H+ee+(O>>>0<W>>>0?1:0),q=v.low=q+ke,v.high=P+Me+(q>>>0<ke>>>0?1:0),E=U.low=E+Re,U.high=_+ze+(E>>>0<Re>>>0?1:0),B=R.low=B+De,R.high=C+yt+(B>>>0<De>>>0?1:0)},_doFinalize:function(){var d=this._data,x=d.words,y=this._nDataBytes*8,I=d.sigBytes*8;x[I>>>5]|=128<<24-I%32,x[(I+128>>>10<<5)+30]=Math.floor(y/4294967296),x[(I+128>>>10<<5)+31]=y,d.sigBytes=x.length*4,this._process();var F=this._hash.toX32();return F},clone:function(){var d=n.clone.call(this);return d._hash=this._hash.clone(),d},blockSize:1024/32});e.SHA512=n._createHelper(h),e.HmacSHA512=n._createHmacHelper(h)})(),r.SHA512})});var Pr=z((Ze,Or)=>{(function(r,e){typeof Ze=="object"?Or.exports=Ze=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ze,function(r){return(function(){var e=r,t=e.lib,n=t.WordArray,i=e.enc,o=i.Base64={stringify:function(c){var s=c.words,u=c.sigBytes,f=this._map;c.clamp();for(var h=[],d=0;d<u;d+=3)for(var x=s[d>>>2]>>>24-d%4*8&255,y=s[d+1>>>2]>>>24-(d+1)%4*8&255,I=s[d+2>>>2]>>>24-(d+2)%4*8&255,F=x<<16|y<<8|I,l=0;l<4&&d+l*.75<u;l++)h.push(f.charAt(F>>>6*(3-l)&63));var p=f.charAt(64);if(p)for(;h.length%4;)h.push(p);return h.join("")},parse:function(c){var s=c.length,u=this._map,f=this._reverseMap;if(!f){f=this._reverseMap=[];for(var h=0;h<u.length;h++)f[u.charCodeAt(h)]=h}var d=u.charAt(64);if(d){var x=c.indexOf(d);x!==-1&&(s=x)}return a(c,s,f)},_map:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="};function a(c,s,u){for(var f=[],h=0,d=0;d<s;d++)if(d%4){var x=u[c.charCodeAt(d-1)]<<d%4*2,y=u[c.charCodeAt(d)]>>>6-d%4*2,I=x|y;f[h>>>2]|=I<<24-h%4*8,h++}return n.create(f,h)}})(),r.enc.Base64})});var zr=z((Qe,Mr)=>{(function(r,e){typeof Qe=="object"?Mr.exports=Qe=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Qe,function(r){return(function(){var e=r,t=e.lib,n=t.WordArray,i=t.Hasher,o=e.algo,a=[],c=o.SHA1=i.extend({_doReset:function(){this._hash=new n.init([1732584193,4023233417,2562383102,271733878,3285377520])},_doProcessBlock:function(s,u){for(var f=this._hash.words,h=f[0],d=f[1],x=f[2],y=f[3],I=f[4],F=0;F<80;F++){if(F<16)a[F]=s[u+F]|0;else{var l=a[F-3]^a[F-8]^a[F-14]^a[F-16];a[F]=l<<1|l>>>31}var p=(h<<5|h>>>27)+I+a[F];F<20?p+=(d&x|~d&y)+1518500249:F<40?p+=(d^x^y)+1859775393:F<60?p+=(d&x|d&y|x&y)-1894007588:p+=(d^x^y)-899497514,I=y,y=x,x=d<<30|d>>>2,d=h,h=p}f[0]=f[0]+h|0,f[1]=f[1]+d|0,f[2]=f[2]+x|0,f[3]=f[3]+y|0,f[4]=f[4]+I|0},_doFinalize:function(){var s=this._data,u=s.words,f=this._nDataBytes*8,h=s.sigBytes*8;return u[h>>>5]|=128<<24-h%32,u[(h+64>>>9<<4)+14]=Math.floor(f/4294967296),u[(h+64>>>9<<4)+15]=f,s.sigBytes=u.length*4,this._process(),this._hash},clone:function(){var s=i.clone.call(this);return s._hash=this._hash.clone(),s}});e.SHA1=i._createHelper(c),e.HmacSHA1=i._createHmacHelper(c)})(),r.SHA1})});var jr=z((et,qr)=>{(function(r,e){typeof et=="object"?qr.exports=et=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(et,function(r){(function(){var e=r,t=e.lib,n=t.Base,i=e.enc,o=i.Utf8,a=e.algo,c=a.HMAC=n.extend({init:function(s,u){s=this._hasher=new s.init,typeof u=="string"&&(u=o.parse(u));var f=s.blockSize,h=f*4;u.sigBytes>h&&(u=s.finalize(u)),u.clamp();for(var d=this._oKey=u.clone(),x=this._iKey=u.clone(),y=d.words,I=x.words,F=0;F<f;F++)y[F]^=1549556828,I[F]^=909522486;d.sigBytes=x.sigBytes=h,this.reset()},reset:function(){var s=this._hasher;s.reset(),s.update(this._iKey)},update:function(s){return this._hasher.update(s),this},finalize:function(s){var u=this._hasher,f=u.finalize(s);u.reset();var h=u.finalize(this._oKey.clone().concat(f));return h}})})()})});var kt=z((tt,Vr)=>{(function(r,e,t){typeof tt=="object"?Vr.exports=tt=e(X(),zr(),jr()):typeof define=="function"&&define.amd?define(["./core","./sha1","./hmac"],e):e(r.CryptoJS)})(tt,function(r){return(function(){var e=r,t=e.lib,n=t.Base,i=t.WordArray,o=e.algo,a=o.MD5,c=o.EvpKDF=n.extend({cfg:n.extend({keySize:128/32,hasher:a,iterations:1}),init:function(s){this.cfg=this.cfg.extend(s)},compute:function(s,u){for(var f,h=this.cfg,d=h.hasher.create(),x=i.create(),y=x.words,I=h.keySize,F=h.iterations;y.length<I;){f&&d.update(f),f=d.update(s).finalize(u),d.reset();for(var l=1;l<F;l++)f=d.finalize(f),d.reset();x.concat(f)}return x.sigBytes=I*4,x}});e.EvpKDF=function(s,u,f){return c.create(f).compute(s,u)}})(),r.EvpKDF})});var Rt=z((rt,$r)=>{(function(r,e,t){typeof rt=="object"?$r.exports=rt=e(X(),kt()):typeof define=="function"&&define.amd?define(["./core","./evpkdf"],e):e(r.CryptoJS)})(rt,function(r){r.lib.Cipher||(function(e){var t=r,n=t.lib,i=n.Base,o=n.WordArray,a=n.BufferedBlockAlgorithm,c=t.enc,s=c.Utf8,u=c.Base64,f=t.algo,h=f.EvpKDF,d=n.Cipher=a.extend({cfg:i.extend(),createEncryptor:function(b,A){return this.create(this._ENC_XFORM_MODE,b,A)},createDecryptor:function(b,A){return this.create(this._DEC_XFORM_MODE,b,A)},init:function(b,A,D){this.cfg=this.cfg.extend(D),this._xformMode=b,this._key=A,this.reset()},reset:function(){a.reset.call(this),this._doReset()},process:function(b){return this._append(b),this._process()},finalize:function(b){b&&this._append(b);var A=this._doFinalize();return A},keySize:128/32,ivSize:128/32,_ENC_XFORM_MODE:1,_DEC_XFORM_MODE:2,_createHelper:(function(){function b(A){return typeof A=="string"?T:L}return function(A){return{encrypt:function(D,w,H){return b(w).encrypt(A,D,w,H)},decrypt:function(D,w,H){return b(w).decrypt(A,D,w,H)}}}})()}),x=n.StreamCipher=d.extend({_doFinalize:function(){var b=this._process(!0);return b},blockSize:1}),y=t.mode={},I=n.BlockCipherMode=i.extend({createEncryptor:function(b,A){return this.Encryptor.create(b,A)},createDecryptor:function(b,A){return this.Decryptor.create(b,A)},init:function(b,A){this._cipher=b,this._iv=A}}),F=y.CBC=(function(){var b=I.extend();b.Encryptor=b.extend({processBlock:function(D,w){var H=this._cipher,O=H.blockSize;A.call(this,D,w,O),H.encryptBlock(D,w),this._prevBlock=D.slice(w,w+O)}}),b.Decryptor=b.extend({processBlock:function(D,w){var H=this._cipher,O=H.blockSize,P=D.slice(w,w+O);H.decryptBlock(D,w),A.call(this,D,w,O),this._prevBlock=P}});function A(D,w,H){var O,P=this._iv;P?(O=P,this._iv=e):O=this._prevBlock;for(var q=0;q<H;q++)D[w+q]^=O[q]}return b})(),l=t.pad={},p=l.Pkcs7={pad:function(b,A){for(var D=A*4,w=D-b.sigBytes%D,H=w<<24|w<<16|w<<8|w,O=[],P=0;P<w;P+=4)O.push(H);var q=o.create(O,w);b.concat(q)},unpad:function(b){var A=b.words[b.sigBytes-1>>>2]&255;b.sigBytes-=A}},g=n.BlockCipher=d.extend({cfg:d.cfg.extend({mode:F,padding:p}),reset:function(){var b;d.reset.call(this);var A=this.cfg,D=A.iv,w=A.mode;this._xformMode==this._ENC_XFORM_MODE?b=w.createEncryptor:(b=w.createDecryptor,this._minBufferSize=1),this._mode&&this._mode.__creator==b?this._mode.init(this,D&&D.words):(this._mode=b.call(w,this,D&&D.words),this._mode.__creator=b)},_doProcessBlock:function(b,A){this._mode.processBlock(b,A)},_doFinalize:function(){var b,A=this.cfg.padding;return this._xformMode==this._ENC_XFORM_MODE?(A.pad(this._data,this.blockSize),b=this._process(!0)):(b=this._process(!0),A.unpad(b)),b},blockSize:128/32}),v=n.CipherParams=i.extend({init:function(b){this.mixIn(b)},toString:function(b){return(b||this.formatter).stringify(this)}}),U=t.format={},R=U.OpenSSL={stringify:function(b){var A,D=b.ciphertext,w=b.salt;return w?A=o.create([1398893684,1701076831]).concat(w).concat(D):A=D,A.toString(u)},parse:function(b){var A,D=u.parse(b),w=D.words;return w[0]==1398893684&&w[1]==1701076831&&(A=o.create(w.slice(2,4)),w.splice(0,4),D.sigBytes-=16),v.create({ciphertext:D,salt:A})}},L=n.SerializableCipher=i.extend({cfg:i.extend({format:R}),encrypt:function(b,A,D,w){w=this.cfg.extend(w);var H=b.createEncryptor(D,w),O=H.finalize(A),P=H.cfg;return v.create({ciphertext:O,key:D,iv:P.iv,algorithm:b,mode:P.mode,padding:P.padding,blockSize:b.blockSize,formatter:w.format})},decrypt:function(b,A,D,w){w=this.cfg.extend(w),A=this._parse(A,w.format);var H=b.createDecryptor(D,w).finalize(A.ciphertext);return H},_parse:function(b,A){return typeof b=="string"?A.parse(b,this):b}}),N=t.kdf={},k=N.OpenSSL={execute:function(b,A,D,w,H){if(w||(w=o.random(64/8)),H)var O=h.create({keySize:A+D,hasher:H}).compute(b,w);else var O=h.create({keySize:A+D}).compute(b,w);var P=o.create(O.words.slice(A),D*4);return O.sigBytes=A*4,v.create({key:O,iv:P,salt:w})}},T=n.PasswordBasedCipher=L.extend({cfg:L.cfg.extend({kdf:k}),encrypt:function(b,A,D,w){w=this.cfg.extend(w);var H=w.kdf.execute(D,b.keySize,b.ivSize,w.salt,w.hasher);w.iv=H.iv;var O=L.encrypt.call(this,b,A,H.key,w);return O.mixIn(H),O},decrypt:function(b,A,D,w){w=this.cfg.extend(w),A=this._parse(A,w.format);var H=w.kdf.execute(D,b.keySize,b.ivSize,A.salt,w.hasher);w.iv=H.iv;var O=L.decrypt.call(this,b,A,H.key,w);return O}})})()})});var Jr=z((nt,Wr)=>{(function(r,e,t){typeof nt=="object"?Wr.exports=nt=e(X(),Pr(),Ft(),kt(),Rt()):typeof define=="function"&&define.amd?define(["./core","./enc-base64","./md5","./evpkdf","./cipher-core"],e):e(r.CryptoJS)})(nt,function(r){return(function(){var e=r,t=e.lib,n=t.BlockCipher,i=e.algo,o=[],a=[],c=[],s=[],u=[],f=[],h=[],d=[],x=[],y=[];(function(){for(var l=[],p=0;p<256;p++)p<128?l[p]=p<<1:l[p]=p<<1^283;for(var g=0,v=0,p=0;p<256;p++){var U=v^v<<1^v<<2^v<<3^v<<4;U=U>>>8^U&255^99,o[g]=U,a[U]=g;var R=l[g],L=l[R],N=l[L],k=l[U]*257^U*16843008;c[g]=k<<24|k>>>8,s[g]=k<<16|k>>>16,u[g]=k<<8|k>>>24,f[g]=k;var k=N*16843009^L*65537^R*257^g*16843008;h[U]=k<<24|k>>>8,d[U]=k<<16|k>>>16,x[U]=k<<8|k>>>24,y[U]=k,g?(g=R^l[l[l[N^R]]],v^=l[l[v]]):g=v=1}})();var I=[0,1,2,4,8,16,32,64,128,27,54],F=i.AES=n.extend({_doReset:function(){var l;if(!(this._nRounds&&this._keyPriorReset===this._key)){for(var p=this._keyPriorReset=this._key,g=p.words,v=p.sigBytes/4,U=this._nRounds=v+6,R=(U+1)*4,L=this._keySchedule=[],N=0;N<R;N++)N<v?L[N]=g[N]:(l=L[N-1],N%v?v>6&&N%v==4&&(l=o[l>>>24]<<24|o[l>>>16&255]<<16|o[l>>>8&255]<<8|o[l&255]):(l=l<<8|l>>>24,l=o[l>>>24]<<24|o[l>>>16&255]<<16|o[l>>>8&255]<<8|o[l&255],l^=I[N/v|0]<<24),L[N]=L[N-v]^l);for(var k=this._invKeySchedule=[],T=0;T<R;T++){var N=R-T;if(T%4)var l=L[N];else var l=L[N-4];T<4||N<=4?k[T]=l:k[T]=h[o[l>>>24]]^d[o[l>>>16&255]]^x[o[l>>>8&255]]^y[o[l&255]]}}},encryptBlock:function(l,p){this._doCryptBlock(l,p,this._keySchedule,c,s,u,f,o)},decryptBlock:function(l,p){var g=l[p+1];l[p+1]=l[p+3],l[p+3]=g,this._doCryptBlock(l,p,this._invKeySchedule,h,d,x,y,a);var g=l[p+1];l[p+1]=l[p+3],l[p+3]=g},_doCryptBlock:function(l,p,g,v,U,R,L,N){for(var k=this._nRounds,T=l[p]^g[0],b=l[p+1]^g[1],A=l[p+2]^g[2],D=l[p+3]^g[3],w=4,H=1;H<k;H++){var O=v[T>>>24]^U[b>>>16&255]^R[A>>>8&255]^L[D&255]^g[w++],P=v[b>>>24]^U[A>>>16&255]^R[D>>>8&255]^L[T&255]^g[w++],q=v[A>>>24]^U[D>>>16&255]^R[T>>>8&255]^L[b&255]^g[w++],_=v[D>>>24]^U[T>>>16&255]^R[b>>>8&255]^L[A&255]^g[w++];T=O,b=P,A=q,D=_}var O=(N[T>>>24]<<24|N[b>>>16&255]<<16|N[A>>>8&255]<<8|N[D&255])^g[w++],P=(N[b>>>24]<<24|N[A>>>16&255]<<16|N[D>>>8&255]<<8|N[T&255])^g[w++],q=(N[A>>>24]<<24|N[D>>>16&255]<<16|N[T>>>8&255]<<8|N[b&255])^g[w++],_=(N[D>>>24]<<24|N[T>>>16&255]<<16|N[b>>>8&255]<<8|N[A&255])^g[w++];l[p]=O,l[p+1]=P,l[p+2]=q,l[p+3]=_},keySize:256/32});e.AES=n._createHelper(F)})(),r.AES})});var Gr=z((it,Kr)=>{(function(r,e,t){typeof it=="object"?Kr.exports=it=e(X(),Rt()):typeof define=="function"&&define.amd?define(["./core","./cipher-core"],e):e(r.CryptoJS)})(it,function(r){return r.pad.NoPadding={pad:function(){},unpad:function(){}},r.pad.NoPadding})});var Qr=z((Uo,Zr)=>{var{Buffer:se}=Je(),ge=X();Ft();Hr();Jr();Gr();function ot(r){let e=se.from(r),t=[];for(let n=0;n<e.length;n++)t[n>>>2]=(t[n>>>2]||0)|e[n]<<24-n%4*8;return ge.lib.WordArray.create(t,e.length)}function Yr(r){let e=se.alloc(r.sigBytes);for(let t=0;t<e.length;t++)e[t]=r.words[t>>>2]>>>24-t%4*8&255;return e}function Xr(r){let e=[];return{update(t){return e.push(se.from(t)),this},digest(t){let n=Yr((r==="md5"?ge.MD5:ge.SHA512)(ot(se.concat(e))));return t?n.toString(t):n}}}function Ci(r,e,t){if(r!=="aes-128-cbc")throw new Error("Unsupported cipher");let n=[];return{setAutoPadding(i){if(i)throw new Error("Unsupported padding")},update(i){return n.push(se.from(i)),se.alloc(0)},final(){return Yr(ge.AES.decrypt(ge.lib.CipherParams.create({ciphertext:ot(se.concat(n))}),ot(e),{iv:ot(t),mode:ge.mode.CBC,padding:ge.pad.NoPadding}))}}}var Si=0;function Ui(r){if(globalThis.crypto&&typeof globalThis.crypto.getRandomValues=="function"){let t=new Uint8Array(r);return globalThis.crypto.getRandomValues(t),se.from(t)}let e=[];for(;e.length*64<r;)e.push(Xr("sha512").update(String(globalThis.__hongguoEntropy||Math.random())+":"+Date.now()+":"+Si++).digest());return se.concat(e).subarray(0,r)}Zr.exports={createHash:Xr,createDecipheriv:Ci,randomBytes:Ui}});var tn=z((Fo,en)=>{var{Buffer:at}=Je();en.exports=function(e){let t=at.isBuffer(e)?e:at.from(e),n=at.alloc(Math.ceil((t.length+9)/64)*64);t.copy(n),n[t.length]=128;let i=t.length*8;n.writeUInt32BE(Math.floor(i/4294967296),n.length-8),n.writeUInt32BE(i>>>0,n.length-4);let o=new Uint32Array([1937774191,1226093241,388252375,3666478592,2842636476,372324522,3817729613,2969243214]),a=new Uint32Array(68),c=(u,f)=>(u<<(f&31)|u>>>(32-f&31))>>>0;for(let u=0;u<n.length;u+=64){for(let g=0;g<16;g++)a[g]=n.readUInt32BE(u+g*4);for(let g=16;g<68;g++){let v=a[g-16]^a[g-9]^c(a[g-3],15);a[g]=v^c(v,15)^c(v,23)^c(a[g-13],7)^a[g-6]}let[f,h,d,x,y,I,F,l]=o;for(let g=0;g<64;g++){let v=c(f,12),U=c(v+y+c(g<16?2043430169:2055708042,g)>>>0,7),R=U^v,L=g<16?f^h^d:f&h|f&d|h&d,N=g<16?y^I^F:y&I|~y&F,k=L+x+R+(a[g]^a[g+4])>>>0,T=N+l+U+a[g]>>>0;x=d,d=c(h,9),h=f,f=k,l=F,F=c(I,19),I=y,y=(T^c(T,9)^c(T,17))>>>0}let p=[f,h,d,x,y,I,F,l];for(let g=0;g<8;g++)o[g]^=p[g]}let s=at.alloc(32);for(let u=0;u<8;u++)s.writeUInt32BE(o[u],u*4);return s}});var on=z((ko,nn)=>{var Fi=["auto","1080p","720p"];function rn(r="auto"){if(!Fi.includes(r))throw new Error("\u4E0B\u8F7D\u6E05\u6670\u5EA6\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9\u81EA\u52A8\u30011080p \u6216 720p");return r}function ki({width:r,height:e}={},t="auto"){if(t=rn(t),t==="auto")return!0;let n=[Number(r),Number(e)];return n.every(i=>Number.isFinite(i)&&i>0)&&Math.min(...n)>=Number.parseInt(t,10)}nn.exports={normalizeDownloadQuality:rn,meetsDownloadQuality:ki}});var pt=z((Ro,mn)=>{var dn=ur(),{Buffer:S}=Je(),K=Qr(),ht=tn(),{normalizeDownloadQuality:Ri,meetsDownloadQuality:Di}=on(),an=()=>String(1e15+parseInt(K.randomBytes(6).toString("hex"),16)),pn=K.randomBytes(18).toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),ct=Date.now(),xn="https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/v1/",dt="com.phoenix.read/71332 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)",yn={ac:"wifi",channel:"update_64",aid:"8662",app_name:"novelread",version_code:"71332",version_name:"7.1.3.32",device_platform:"android",os:"android",ssmix:"a",device_type:"25053RT47C",device_brand:"Redmi",language:"zh",os_api:"36",os_version:"16",manifest_version_code:"71332",resolution:"1280*2772",dpi:"520",update_version_code:"71332",host_abi:"arm64-v8a",dragon_device_type:"phone",pv_player:"71332",compliance_status:"0",need_personal_recommend:"1",player_so_load:"1",is_android_pad_screen:"0"};function fe(r,e=""){return String(r??e).trim()}function cn(r){return fe(r).replace(/\\\//g,"/").replace(/\\u0026/g,"&").replace(/&amp;/g,"&")}function Lt(r){try{return JSON.parse(String(r).replace(/(\"(?:[A-Za-z0-9_]*_id|id)\"\s*:\s*)(-?\d{16,})(?=\s*[,}\]])/g,'$1"$2"'))}catch{return null}}function Ni(r){return Object.entries(r).map(([e,t])=>{let n=i=>encodeURIComponent(String(i??"")).replace(/[!'()]/g,o=>`%${o.charCodeAt(0).toString(16).toUpperCase()}`);return`${n(e)}=${n(t)}`}).join("&")}function Ti(r){return K.createHash("md5").update(r).digest("hex").toUpperCase()}function M(r){return Number(r)>>>0}function re(r,e){let t=e&31,n=M(r);return M(n<<t|n>>>32-t)}function ne(r,e){let t=e&31,n=M(r);return M(n>>>t|n<<32-t)}function st(r,e){return[(r[0]^e[0])>>>0,(r[1]^e[1])>>>0]}function sn(r,e){let t=r[0]+e[0];return[t>>>0,r[1]+e[1]+(t>=4294967296?1:0)>>>0]}function ft(r,e){let t=r[0],n=r[1],i=e&63;if(i>=32){let o=t;t=n,n=o,i-=32}return i?[(t>>>i|n<<32-i)>>>0,(n>>>i|t<<32-i)>>>0]:[t,n]}function Dt(r,e){return[r.readUInt32LE(e),r.readUInt32LE(e+4)]}function fn(r,e,t){r.writeUInt32LE(e[0],t),r.writeUInt32LE(e[1],t+4)}function Z(r){let e=S.alloc(4);return e.writeUInt32LE(M(r)),e}function gn(r){let e=S.alloc(4);return e.writeUInt32BE(M(r)),e}function Li(r){let e=Number(r);return e<0?-e*2-1:e*2}function He(r){let e=Number(r);if(!Number.isSafeInteger(e)||e<0)throw new Error("Invalid integer");let t=[];for(;e>127;)t.push(e%128|128),e=Math.floor(e/128);return t.push(e),S.from(t)}function Hi(r,e,t="string"){if(e==null||e==="")return S.alloc(0);if(t==="bytes"||t==="string"||t==="message"){let n=t==="bytes"?S.from(e):t==="message"?e:S.from(String(e));return S.concat([He(r*8+2),He(n.length),n])}if(t==="float"){let n=S.alloc(4);return n.writeFloatLE(Number(e)),S.concat([He(r*8+5),n])}return S.concat([He(r*8),He(t==="sint"?Li(e):e)])}function Oe(r){return S.concat(r.map(([e,t,n])=>Hi(e,t,n)))}function Ce(r,e){let t=M(r);for(let n=0;n<e.length;n+=1)(n&1)===0?t=M(t>>>4^t^t<<6^e[n]):t=M(~(t>>>7^t^(e[n]|t<<12)));return t}function Nt(r){let e=539100192;for(let t=0;t<12;t+=1){let n=(t&1)===0?e>>>3^e:e>>>5^e;e=(t&1)===0?r[t]^e<<7:r[t]|e<<11,(t&1)!==0&&(e=~e),e=M(e^n)}return M((e|4)^16777216)}var Oi=[2813263392,1900671446,1206176263,3920990055,2478384350,3323252981,951050479,2998644083,3796124867,2637884571,3749394404,3635506496,4172034488,1991878923,836252654,2503986788,892704164,1175044411,915558408,2355956005,1576386935,486274347,2320476144,290235230,2173958532,2054850355,829076693,1008783305,2799191123,974671884,2039399546,2544331560,1724186518,1366385731,231930939,3043585447,3152755397,1548997124,3542485198,1920580076,4095250127,4158100443,858571921,2876681749,2615928615,413143940,1542060199,1603315540,968254400,912735363,2090005780,2642253015,3806910890,1602133673,2059224401,1453196762,1084380722,1039509925,3132325248,1161987804,1063079544,64468829,2986232567,2779457187],Pi=S.from("0f0704000908030a060b050d0e010c020f05080c0009020103070e060b0a0d04060500070c000a04080f010b0d09020e060b02050403080101070a000d0c090e0d070e0f0b0208030c0509010004060a0d0902060f0b0a040807000c0503010e0c090f07060f030e020d0405010b0a000c050a090e0802040407030f01060b000b0f0408020a0700090d06010e03050c0b060a0508020c03070f0e090d0001040906080f050800040a0b030d01020c0e090d0c0604070a03030f00080105020e01000d0f090a0b0e0402080703060c0501080a0c0f0905060b000304020e070d04080f000c0f0e0d0a01060207090503040205080d0b0a0606000e0f070c09030a08040f000b01060d0c0709030e05020a070b050f00020e0108030d0c0609040d070f08050f06040b0a0e0c090002030d0c020704010b0e0e08060f09050003","hex");function ut(r,e,t,n,i,o,a,c){let s;return r===0?s=t&n|~t&i:r===1?s=t&i|n&~i:r===2?s=t^n^i:s=n^(t|~i),M(t+re(M(e+s+o+c),a))}function Mi(r,e,t,n){let i=Oi.map(I=>ne(I,n)),o=[ne(2044785403,e),ne(3367314800,e),ne(3955423437,e),ne(2081443219,e)],a=e+6&255,c=[ne(431900774,a),ne(3898181300,a),ne(3785044590,a),ne(1909577684,a)],s=[];for(let I=0;I<16;I+=1)s.push(r.readUInt32LE(I*4));let[u,f,h,d]=o,x=(I,F,l,p)=>{for(let g=0;g<16;g+=1){let v=g&3,U=v===0?ut(I,u,f,h,d,s[t[p+g]],l[g],i[p+g]):v===1?ut(I,d,u,f,h,s[t[p+g]],l[g],i[p+g]):v===2?ut(I,h,d,u,f,s[t[p+g]],l[g],i[p+g]):ut(I,f,h,d,u,s[t[p+g]],l[g],i[p+g]);v===0?u=U:v===1?d=U:v===2?h=U:f=U}};x(0,t,[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22],0),x(1,t,[5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20],16),x(2,t,[4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23],32),x(3,t,[6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21],48);let y=S.alloc(16);return y.writeUInt32LE(M(o[0]+u^c[0]),0),y.writeUInt32LE(M(o[1]+f^c[1]),4),y.writeUInt32LE(M(o[2]+h^c[2]),8),y.writeUInt32LE(M(o[3]+d^c[3]),12),S.concat([y,Z(Nt(y))])}function zi(r,e,t,n,i){let o=(r&13)*86,a=(o>>>15&255)+(o>>>8&255),c=[2306929307,3948190847,2961647323,3557602790,3908393444][a],s=c+i+1&255,u=M(c+i),f=u+5&7,h=[132,150,119,157,212,21,11,248],d=S.from(h.map(y=>(y|y<<8)>>f&255)),x=S.concat([e,t,n,d,S.from("a0010000","hex")]);return Mi(x,u,Pi.subarray(a<<6,a+1<<6),s)}function qi(r,e){let t=S.alloc(Math.min(r.length,e.length));for(let n=0;n<t.length;n+=1)t[n]=r[n]^e[n];return t}function ji(r,e,t,n){let i=Ce(Ce(Ce(539167016,r),e),t),o=i&15,a=o*171>>9,c=o-a*3;if(c===2)return zi(i,r,e,t,n);if(c!==0)return S.concat([r.subarray(0,16),e,Z(Nt(S.concat([r,e])))]);let u=[3299313024,3015769401,3314308742,3383376807,4121406962,2520526545][a],f=u+n+1&255,h=M(u+n),x=[3954593711,128638146,3476129727,3759225087,1829502207,1513137086,3021657656,873991864,4063488879,2980414668,3435335111,1204935505,3579204574,1890078625,1464286226,4151247496,738688778,3658336976,4223168364,4257533696,1753874957,3866543782,2362848139,440175886,3437801579,1792077067,2689738519,3698437251,579197809,3585400230,1936688720,1700802668,1635574438,3827515774,172024131,1414414386,2296380202,1902910176,1279687304,95566771,3788552294,3131301048,2922607827,3275233872,386070363,4268598120,4038381384,1309670328,1923797261,650459709,4072464630,3025499521,1243971549,2352054946,2869640070,1029569300,1326462516,3548074711,1146027798,3943314385,1822977902,2640807,137919738,1605596550].map(k=>ne(k,f)),y=h+2&7,I=[250,69,97,215],F=S.from(I.map(k=>(k|k<<8)>>y&255)),l=S.concat([r,e,t,F,S.from("00000000000001a0","hex")]),p=[];for(let k=0;k<l.length;k+=4)p.push(l.readUInt32BE(k));let g=p[0];for(let k=0;k<112;k+=1){let T=p[k+1],b=p[k+14],A=re(T,14)^re(T,25)^T>>>3,D=re(b,13)^re(b,15)^b>>>10;p.push(M(g+p[k+9]+A+D)),g=T}let v=[2059030472,1729520903,1677982208,873419055,984304912,3005047866,2874125293,2152413264].map(k=>ne(k,h&31)),U=[[101,5,7,6,3,2,1,0,5,4,3],[96,0,6,7,5,3,2,1,5,4,4],[96,7,6,2,1,4,0,5,4,3,5],[99,3,6,2,4,5,1,0,0,7,6],[96,0,5,6,7,3,1,2,5,4,4],[100,2,0,3,5,4,6,7,2,1,5]][a],R=v.slice();for(let k=0;k<U[0];k+=1){let T=u+k,b=p[T&127],A=(R[U[3]]^R[U[4]])&R[U[1]]^R[U[3]],D=re(R[U[1]],26)^re(R[U[1]],21)^re(R[U[1]],7),w=M(b+A+D+x[T&63]+R[U[5]]),H=re(R[U[2]],30)^re(R[U[2]],19)^re(R[U[2]],10),O=R[U[2]]&R[U[6]]|(R[U[2]]|R[U[6]])&R[U[7]],P=M(H+O),q=R[U[9]];R.unshift(R.pop()),R[U[10]]=M(P+w),R[U[8]]=M(q+w)}let L=S.alloc(32);for(let k=0;k<8;k+=1)L.writeUInt32BE(M(R[k]+v[k]),k*4);return qi(L.subarray(0,16),L.subarray(16)).copy(L,0),S.concat([L.subarray(0,16),Z(Nt(L.subarray(0,16)))])}function Vi(r){let e=0;for(let t=0;t<8;t+=1)e=e<<1|r>>t&1;return e}function $i(r,e){let t=Array.from({length:256},(o,a)=>a),n=0;for(let o=0;o<256;o+=1)n=n+t[o]+e[o%e.length]&255,t[o]=t[n];let i=0;return n=0,S.from(r.map(o=>{i+=1;let a=t[i];n+=a;let c=t[n&255];return t[i]=c,o^t[c+c&255]}))}function Wi(r,e,t,n){let i=S.alloc(4);i.writeUInt32LE(67503104);let o=S.concat([K.createHash("md5").update(r).digest().subarray(0,4),e?K.createHash("md5").update(e).digest().subarray(0,4):S.alloc(4),S.alloc(4),i,gn(t)]),a=[74,64,22,n>>8&255,71,108,1,n&255],c=$i([...o],a);for(let s=0;s<c.length;s+=1){let u=c[s];u=(u>>4|u<<4)&255;let f=s+1<c.length?c[s+1]:c[0];c[s]=~(Vi((f^u)&255)^20)&255}return S.concat([S.from("8404","hex"),S.from([n&255,n>>8&255,64,1]),c]).toString("hex")}function Ji(r){return Oe([[1,1,"sint"],[2,2,"sint"],[3,"8662"],[4,r],[5,pn],[6,"!noperm!"],[7,-888888,"sint"],[8,-888888,"sint"],[9,3,"sint"],[10,-888888,"sint"],[11,"!notset!"],[12,"Asia/Shanghai,8"],[13,"zh_CN"],[14,4,"sint"],[16,0,"float"],[17,0,"float"],[18,0,"float"],[19,0,"float"],[20,0,"float"],[21,0,"float"],[22,"16"],[23,41,"sint"],[24,36,"sint"],[25,ct,"sint"],[26,ct,"sint"],[27,ct,"sint"],[28,ct,"sint"],[29,-1,"sint"],[30,"25053RT47C"],[31,"Redmi"],[32,"25053RT47C"],[33,"25053RT47C"],[34,"Xiaomi"],[35,"Redmi"],[36,"Redmi"],[38,31,"sint"]])}var Ki=S.from("+n0Ia5xZs0sEXznQOEqRmQBnpiCf9U2Ccybu3xhmgzOAAxn72f6uqqmwUsYL83klTni0NqxdGieeiNu9PGPsSRXBMB/cuFbUbM3KCUPINaPvHvSW0vwOcnuUhNHqRVpiAj/TEoE0K91+5ijypUYTATsh9mE3KSoN7Yyvv51cuyR2D3XkU4nhmI2xmmVwT1RMWKtub4sjxAcRDLrPoKSO2AU9FLLadMPX577Wf95IFj6FkKFVt3dCIsmGUC4X+WQxLJvxbRxEaOPpqJOXyzJX6+Vxaq3AzMfF/WAdoi1Hp+JRaV56zgpBtpWP97mH4DoGEIq1+FvV8LyS/3wvwugbQOwb2r26mJEMsiuDQTRn+wrYdrVGBVlhI3WQhyrjUBVMrLF5667llUcEaPCGPVGLD8qO5LlO8hKCvA7V9+8oJc9bXelqVQLhM76T5/WtnT45JKji+hdX0HoNCDDWuKON/QeaxB5uImSX0h2wv0VmP2zd2yeApxHcpsVS+MC2yFwAc2B7oBkTqsk1SEvTpM2fmfMQREBUfin0Bh+iq6EvPPavhWI2IX9e3yAas7Tm/3KEj2UmlFp36kN4x0rMLBRrxuh0U/zUHM4xcAMYjJY4MonxOl/X+alpt2M3WMI7w3HLnpIBigtNiJu7T21v4P6lSd5WFgntnMEt7oF92XzRLkJbTcGmXepE/UVOG6E/0YnhfS+q26utWcuxzpooyeD2cDlK1/8w9d28VzsRjbLuALbmGlp8+d7EzS6Au7lMpZ+ECMZvQmzwJ+eLOpxR+2chdUExp8ogQyq3v9l68rX4jCwjg0+PYKAEEzcU4wHFY2ZcdIHfWL1okD3SszT0GZMyKdZJrg1L2AeerB4tC0C4crp2EHGo5FYdSP7lwkeR2ocmnR+Ia8CYviUJlzOjhRZef9xuVOn3qcjow3fQgivsAmKKkg4+sA8F8/GWeDiGNhg8JM8KtFPMYWWkx5TVFX5t73kiNRJqjlIGVXtGZFCV4gzt0xcDopuZ6xz8r9Rzafpf9ywev8jh8592gHFIqpStZPuJxmDDMrNN0uBE3V+oscdoIzTJbRJ/t+sVvqnReJOgDJKk10fjisJwqyZBmnmn2BSFj8BvVtCMEbkuPOKdzw7eA11GPs04Qw8zWtkaZWwiO/wwpojqN6K0jY5RnNZA7vn4hPSul+nKCkVnVwQvg1zVxcSCtqORmB9KrJaBbssbCQivGJVJfVTt+hYxOtq4ZvWl8f4QAQZ0zGPffCgl9s6yT4vlvIdpu4YhBwA25wtQWZsc6GJYGWHyvSdeuh3mmUI9DSq13Fsp8C1MU3tqc04/df9LoTUXVXI5INOw/e8C7Hd+5CvbkMEFnnrUUmskEw==","base64");function un(r,e){let t=S.from(r);for(let n=0;n<t.length;n+=1)t[n]^=e[n%e.length];return t}function Gi(r){return Array.from({length:4},(e,t)=>Array.from(r.subarray(t*4,t*4+4)))}function hn(r){return S.from(r.flat())}function Yi(r){for(let e=0;e<4;e+=1){let t=r[0][e]^r[1][e]^r[2][e]^r[3][e],n=r[0][e],i=o=>(o<<1^(o&128?27:0))&255;r[0][e]^=t^i(r[0][e]^r[1][e]),r[1][e]^=t^i(r[1][e]^r[2][e]),r[2][e]^=t^i(r[2][e]^r[3][e]),r[3][e]^=t^i(r[3][e]^n)}}var Tt=class{constructor(e,t){this.wordSize=t&3,this.box=Ki.subarray(this.wordSize*256,(this.wordSize+1)*256),this.con=[[1,0,2,3],[1,3,0,2],[0,1,3,2],[1,0,2,3]][this.wordSize],this.con2=[[1,0,2,3],[2,0,3,1],[0,1,3,2],[1,0,2,3]][this.wordSize],this.order=[[0,9,14,11,4,13,2,7,8,1,6,15,12,5,10,3],[0,9,14,15,4,13,2,7,8,1,6,3,12,5,10,11],[0,9,14,7,4,13,2,11,8,1,6,3,12,5,10,15],[0,9,14,11,4,13,2,7,8,1,6,15,12,5,10,3]][this.wordSize];let n=[3389152732,2185086278,3376547203,3264750175][this.wordSize],i=S.alloc(16);for(let s=0;s<4;s+=1)i.writeUInt32LE(n,s*4);let o=un(i,e),a=S.concat([o,S.alloc(32)]),c=8;for(let s=4;s<12;s+=1){let u=4*(s-1),f=a[u],h=a[u+1],d=a[u+2],x=a[u+3];if((s&3)===0){let y=(M(n>>(c&24))^this.box[h])&255;h=this.box[d],d=this.box[x],x=this.box[f],f=y}c+=2,a[u+4]=f^a[u-12],a[u+5]=h^a[u-11],a[u+6]=d^a[u-10],a[u+7]=x^a[u-9]}this.keys=Array.from({length:12},(s,u)=>Array.from(a.subarray(u*4,u*4+4)))}add(e,t){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]^=t[n][i]}addCon(e,t){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]^=t[n][this.con2[i]]}sub(e){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]=this.box[e[n][i]];let t=e.map(n=>n.slice());for(let n=0;n<4;n+=1)e[n]=t[this.con2[n]]}shift(e){let t=hn(e);for(let n=0;n<16;n+=1)e[Math.floor(n/4)][n%4]=t[this.order[n]]}shiftCon(e){let t=e.map(n=>n.slice());for(let n=0;n<4;n+=1)e[n]=this.con2.map(i=>t[n][i])}block(e){let t=Gi(e);this.addCon(t,this.keys.slice(0,4));for(let n=1;n<3;n+=1)this.sub(t),this.shift(t),n===1&&(this.shiftCon(t),Yi(t)),this.addCon(t,this.keys.slice(n*4));return this.add(t,this.keys.slice(4)),hn(t)}encrypt(e,t){let n=S.from(e),i=S.alloc(32);for(let u=0;u<31;u+=1){let f=u*8,l=n[f]>>4&2|n[f+1]&64|n[f+2]>>2&1|n[f+3]<<3&128|n[f+4]>>1&4|n[f+5]<<3&16|n[f+6]<<5&32;i[u]=l|n[f+7]>>4&8}i[31]=1;let o=[],a=S.from(t);for(let u=0;u<i.length;u+=16){let f=this.block(un(i.subarray(u,u+16),a));o.push(f),a=f}let c=S.concat(o),s=S.from(n);for(let u=0;u<31;u+=1){let f=u*8,h=c[u];s[f]&=223,s[f]|=h<<4&32,s[f+1]&=191,s[f+1]|=h&64,s[f+2]&=251,s[f+2]|=h<<2&4,s[f+3]&=239,s[f+3]|=h>>3&16,s[f+4]&=247,s[f+4]|=h+h&8,s[f+5]&=253,s[f+5]|=h>>3&2,s[f+6]&=254,s[f+6]|=h>>5&1,s[f+7]&=127,s[f+7]|=h<<4&128}return S.concat([c.subarray(-1),s])}};function Xi(r,e){let t=S.alloc(r.length);for(let a=0;a<r.length;a+=1){let c=a*4&28,s=e[c],u=e[c+1],f=((r[a]<<4|r[a]>>>4)&255)+s;f=~f^u,f=((f&255)<<3|(f&255)>>>5)&255,f=f+u&255,f=(f^s)&255,t[r.length-a-1]=~f&255}let n=t[t.length-1]^t[t.length-2],i=t[0];t[0]=~n+i&255,t[1]=(t[0]^t[t.length-1]^254)+t[1]&255,t[2]=t[2]+(n-i^(t[1]<<3|t[1]>>>5)&255^2)&255;for(let a=0;a<t.length-4;a+=1){let c=(t[a+2]<<3|t[a+2]>>>5)&255^t[a+1]^a+3;t[a+3]=~c+t[a+3]&255}t[t.length-1]^=t[t.length-2];let o=0;for(let a=0;a<t.length-1;a+=1)o+=t[a+1];return t[0]=(t[0]^t[1])+o&255,t}function Zi(r,e){let t=S.concat([r,Z(e),r]),n=ht(t),i=e>>16&255,o=(i<<11|e>>>24)^i>>5^i;return o=~o>>>0,[n,Z(o)]}function Qi(r,e,t,n){let i=e?K.createHash("md5").update(e).digest():S.alloc(16),o=ht(r.split("?")[1]),a=Z(t),c=ji(o,i,a,t),s=Oe([[1,111,"sint"],[2,10,"sint"],[3,694367,"sint"],[5,586952199,"sint"]]),u=Math.floor(Math.random()*4294967296),f=Math.floor(Math.random()*21)+100,h=Math.floor(Math.random()*2e3)+10001,d=Oe([[1,f,"sint"],[2,146331399,"sint"],[3,146331396,"sint"],[5,7,"sint"],[6,"v04.06.04.03-bugfix"],[7,h,"sint"],[12,Ji(n.device_id),"message"],[13,Oe([[1,Math.floor(Date.now()/1e3),"sint"],[2,-2,"sint"],[4,200,"sint"]]),"message"],[14,n.version_name]]),x=ht(S.concat([S.from(r.split("?")[1]),i,S.from("none")])),y=Oe([[1,S.from("f7e85ffad7d7dc3bd62ac87057cf6118","hex"),"bytes"],[2,3,"sint"],[3,u,"sint"],[4,"8662"],[5,n.device_id],[6,"1588093228"],[7,n.version_name],[8,"v04.06.04-ml-android"],[9,67503104,"sint"],[10,S.from("4001000000000000","hex"),"bytes"],[12,t,"sint"],[13,c,"bytes"],[14,o.subarray(0,6),"bytes"],[15,s,"message"],[16,pn],[17,t,"sint"],[19,x,"bytes"],[20,"none"],[21,312,"sint"],[23,d,"message"],[24,'{"cmr":16777216,"cmr2":16777216,"un_h":1879194040,"vpn":0,"kd":0,"fkd":3672518972,"pd":-1872573247,"dyn":"","do":0,"tk":true}']]),I=Math.floor(Math.random()*4294967296),[F,l]=Zi(S.from("8ebdfa3806ecc5cee79423e6029ed82540bc2218bb7eae f71cb691f7aa8aa2f5".replace(/ /g,""),"hex"),I),p=Xi(y,F);p=S.concat([S.from("4001000000000000","hex"),p]).reverse();for(let k=0;k<p.length;k+=1)p[k]^=l[~k&3];let g=(o[0]&63)<<14|402653185|(c[0]&63)<<8,v=Math.floor(Math.random()*4294967296),U=S.concat([S.from([53]),Z(v),Z(g),p,S.from([I>>16,I>>24])]),R=new Tt(S.from("f1593376766ea98d34f31b057a9d5be4","hex"),t).encrypt(U,S.from("1fe109a4125283f418de9e051a969e12","hex")),L=S.from("03000000f7e85ffad7d7dc3bd62ac87057cf6118","hex"),N=S.alloc(20);for(let k=0;k<20;k+=4)N.writeUInt32LE(M(L.readUInt32LE(k)^t),k);return S.concat([N,S.from([I&255,I>>8&255,0,1]),R]).toString("base64")}function eo(r){let e=Math.floor(Math.random()*4294967296),t=S.concat([Z(e),S.from("8662")]),n=K.createHash("md5").update(t).digest(),i=S.from(n.toString("hex"),"ascii"),o=[];for(let d=0;d<4;d+=1)o.push(Dt(i,d*8));let a=[o[0]],c=o[0],s=o[1];o.splice(0,2);for(let d=0;d<34;d+=1){let x=sn(ft(s,8),c);x=st(x,[d,0]),o.push(x),x=st(x,ft(c,61)),a.push(x),c=x,s=o.shift()}let u=S.from(`${r}-1588093228-8662`),f=S.alloc(Math.ceil((u.length+1)/16)*16,16-u.length%16);u.copy(f);let h=[];for(let d=0;d<f.length;d+=16){let x=Dt(f,d),y=Dt(f,d+8);for(let F=0;F<34;F+=1)y=st(a[F],sn(x,ft(y,8))),x=st(y,ft(x,61));let I=S.alloc(16);fn(I,x,0),fn(I,y,8),h.push(I)}return S.concat([Z(e),...h]).toString("base64")}function to(r,e,t){let n=e?K.createHash("md5").update(e).digest():S.alloc(16),i=ht(r.split("?")[1]),a=Ce(Ce(Ce(539167016,i),n),Z(t))&15;return a-(a*171>>9)*3}(function(){
+ */var _t=dr(),Ee=pr(),xr=typeof Symbol=="function"&&typeof Symbol.for=="function"?Symbol.for("nodejs.util.inspect.custom"):null;Ie.Buffer=m;Ie.SlowBuffer=ci;Ie.INSPECT_MAX_BYTES=50;var $e=2147483647;Ie.kMaxLength=$e;m.TYPED_ARRAY_SUPPORT=ri();!m.TYPED_ARRAY_SUPPORT&&typeof console<"u"&&typeof console.error=="function"&&console.error("This browser lacks typed array (Uint8Array) support which is required by `buffer` v5.x. Use `buffer` v4.x if you require old browser support.");function ri(){try{let r=new Uint8Array(1),e={foo:function(){return 42}};return Object.setPrototypeOf(e,Uint8Array.prototype),Object.setPrototypeOf(r,e),r.foo()===42}catch{return!1}}Object.defineProperty(m.prototype,"parent",{enumerable:!0,get:function(){if(m.isBuffer(this))return this.buffer}});Object.defineProperty(m.prototype,"offset",{enumerable:!0,get:function(){if(m.isBuffer(this))return this.byteOffset}});function ue(r){if(r>$e)throw new RangeError('The value "'+r+'" is invalid for option "size"');let e=new Uint8Array(r);return Object.setPrototypeOf(e,m.prototype),e}function m(r,e,t){if(typeof r=="number"){if(typeof e=="string")throw new TypeError('The "string" argument must be of type string. Received type number');return At(r)}return br(r,e,t)}m.poolSize=8192;function br(r,e,t){if(typeof r=="string")return ii(r,e);if(ArrayBuffer.isView(r))return oi(r);if(r==null)throw new TypeError("The first argument must be one of type string, Buffer, ArrayBuffer, Array, or Array-like Object. Received type "+typeof r);if(ce(r,ArrayBuffer)||r&&ce(r.buffer,ArrayBuffer)||typeof SharedArrayBuffer<"u"&&(ce(r,SharedArrayBuffer)||r&&ce(r.buffer,SharedArrayBuffer)))return Bt(r,e,t);if(typeof r=="number")throw new TypeError('The "value" argument must not be of type number. Received type number');let n=r.valueOf&&r.valueOf();if(n!=null&&n!==r)return m.from(n,e,t);let i=ai(r);if(i)return i;if(typeof Symbol<"u"&&Symbol.toPrimitive!=null&&typeof r[Symbol.toPrimitive]=="function")return m.from(r[Symbol.toPrimitive]("string"),e,t);throw new TypeError("The first argument must be one of type string, Buffer, ArrayBuffer, Array, or Array-like Object. Received type "+typeof r)}m.from=function(r,e,t){return br(r,e,t)};Object.setPrototypeOf(m.prototype,Uint8Array.prototype);Object.setPrototypeOf(m,Uint8Array);function vr(r){if(typeof r!="number")throw new TypeError('"size" argument must be of type number');if(r<0)throw new RangeError('The value "'+r+'" is invalid for option "size"')}function ni(r,e,t){return vr(r),r<=0?ue(r):e!==void 0?typeof t=="string"?ue(r).fill(e,t):ue(r).fill(e):ue(r)}m.alloc=function(r,e,t){return ni(r,e,t)};function At(r){return vr(r),ue(r<0?0:Ct(r)|0)}m.allocUnsafe=function(r){return At(r)};m.allocUnsafeSlow=function(r){return At(r)};function ii(r,e){if((typeof e!="string"||e==="")&&(e="utf8"),!m.isEncoding(e))throw new TypeError("Unknown encoding: "+e);let t=wr(r,e)|0,n=ue(t),i=n.write(r,e);return i!==t&&(n=n.slice(0,i)),n}function Et(r){let e=r.length<0?0:Ct(r.length)|0,t=ue(e);for(let n=0;n<e;n+=1)t[n]=r[n]&255;return t}function oi(r){if(ce(r,Uint8Array)){let e=new Uint8Array(r);return Bt(e.buffer,e.byteOffset,e.byteLength)}return Et(r)}function Bt(r,e,t){if(e<0||r.byteLength<e)throw new RangeError('"offset" is outside of buffer bounds');if(r.byteLength<e+(t||0))throw new RangeError('"length" is outside of buffer bounds');let n;return e===void 0&&t===void 0?n=new Uint8Array(r):t===void 0?n=new Uint8Array(r,e):n=new Uint8Array(r,e,t),Object.setPrototypeOf(n,m.prototype),n}function ai(r){if(m.isBuffer(r)){let e=Ct(r.length)|0,t=ue(e);return t.length===0||r.copy(t,0,0,e),t}if(r.length!==void 0)return typeof r.length!="number"||Ut(r.length)?ue(0):Et(r);if(r.type==="Buffer"&&Array.isArray(r.data))return Et(r.data)}function Ct(r){if(r>=$e)throw new RangeError("Attempt to allocate Buffer larger than maximum size: 0x"+$e.toString(16)+" bytes");return r|0}function ci(r){return+r!=r&&(r=0),m.alloc(+r)}m.isBuffer=function(e){return e!=null&&e._isBuffer===!0&&e!==m.prototype};m.compare=function(e,t){if(ce(e,Uint8Array)&&(e=m.from(e,e.offset,e.byteLength)),ce(t,Uint8Array)&&(t=m.from(t,t.offset,t.byteLength)),!m.isBuffer(e)||!m.isBuffer(t))throw new TypeError('The "buf1", "buf2" arguments must be one of type Buffer or Uint8Array');if(e===t)return 0;let n=e.length,i=t.length;for(let o=0,a=Math.min(n,i);o<a;++o)if(e[o]!==t[o]){n=e[o],i=t[o];break}return n<i?-1:i<n?1:0};m.isEncoding=function(e){switch(String(e).toLowerCase()){case"hex":case"utf8":case"utf-8":case"ascii":case"latin1":case"binary":case"base64":case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return!0;default:return!1}};m.concat=function(e,t){if(!Array.isArray(e))throw new TypeError('"list" argument must be an Array of Buffers');if(e.length===0)return m.alloc(0);let n;if(t===void 0)for(t=0,n=0;n<e.length;++n)t+=e[n].length;let i=m.allocUnsafe(t),o=0;for(n=0;n<e.length;++n){let a=e[n];if(ce(a,Uint8Array))o+a.length>i.length?(m.isBuffer(a)||(a=m.from(a)),a.copy(i,o)):Uint8Array.prototype.set.call(i,a,o);else if(m.isBuffer(a))a.copy(i,o);else throw new TypeError('"list" argument must be an Array of Buffers');o+=a.length}return i};function wr(r,e){if(m.isBuffer(r))return r.length;if(ArrayBuffer.isView(r)||ce(r,ArrayBuffer))return r.byteLength;if(typeof r!="string")throw new TypeError('The "string" argument must be one of type string, Buffer, or ArrayBuffer. Received type '+typeof r);let t=r.length,n=arguments.length>2&&arguments[2]===!0;if(!n&&t===0)return 0;let i=!1;for(;;)switch(e){case"ascii":case"latin1":case"binary":return t;case"utf8":case"utf-8":return It(r).length;case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return t*2;case"hex":return t>>>1;case"base64":return Fr(r).length;default:if(i)return n?-1:It(r).length;e=(""+e).toLowerCase(),i=!0}}m.byteLength=wr;function si(r,e,t){let n=!1;if((e===void 0||e<0)&&(e=0),e>this.length||((t===void 0||t>this.length)&&(t=this.length),t<=0)||(t>>>=0,e>>>=0,t<=e))return"";for(r||(r="utf8");;)switch(r){case"hex":return mi(this,e,t);case"utf8":case"utf-8":return Er(this,e,t);case"ascii":return yi(this,e,t);case"latin1":case"binary":return gi(this,e,t);case"base64":return pi(this,e,t);case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return bi(this,e,t);default:if(n)throw new TypeError("Unknown encoding: "+r);r=(r+"").toLowerCase(),n=!0}}m.prototype._isBuffer=!0;function ye(r,e,t){let n=r[e];r[e]=r[t],r[t]=n}m.prototype.swap16=function(){let e=this.length;if(e%2!==0)throw new RangeError("Buffer size must be a multiple of 16-bits");for(let t=0;t<e;t+=2)ye(this,t,t+1);return this};m.prototype.swap32=function(){let e=this.length;if(e%4!==0)throw new RangeError("Buffer size must be a multiple of 32-bits");for(let t=0;t<e;t+=4)ye(this,t,t+3),ye(this,t+1,t+2);return this};m.prototype.swap64=function(){let e=this.length;if(e%8!==0)throw new RangeError("Buffer size must be a multiple of 64-bits");for(let t=0;t<e;t+=8)ye(this,t,t+7),ye(this,t+1,t+6),ye(this,t+2,t+5),ye(this,t+3,t+4);return this};m.prototype.toString=function(){let e=this.length;return e===0?"":arguments.length===0?Er(this,0,e):si.apply(this,arguments)};m.prototype.toLocaleString=m.prototype.toString;m.prototype.equals=function(e){if(!m.isBuffer(e))throw new TypeError("Argument must be a Buffer");return this===e?!0:m.compare(this,e)===0};m.prototype.inspect=function(){let e="",t=Ie.INSPECT_MAX_BYTES;return e=this.toString("hex",0,t).replace(/(.{2})/g,"$1 ").trim(),this.length>t&&(e+=" ... "),"<Buffer "+e+">"};xr&&(m.prototype[xr]=m.prototype.inspect);m.prototype.compare=function(e,t,n,i,o){if(ce(e,Uint8Array)&&(e=m.from(e,e.offset,e.byteLength)),!m.isBuffer(e))throw new TypeError('The "target" argument must be one of type Buffer or Uint8Array. Received type '+typeof e);if(t===void 0&&(t=0),n===void 0&&(n=e?e.length:0),i===void 0&&(i=0),o===void 0&&(o=this.length),t<0||n>e.length||i<0||o>this.length)throw new RangeError("out of range index");if(i>=o&&t>=n)return 0;if(i>=o)return-1;if(t>=n)return 1;if(t>>>=0,n>>>=0,i>>>=0,o>>>=0,this===e)return 0;let a=o-i,c=n-t,s=Math.min(a,c),u=this.slice(i,o),f=e.slice(t,n);for(let h=0;h<s;++h)if(u[h]!==f[h]){a=u[h],c=f[h];break}return a<c?-1:c<a?1:0};function _r(r,e,t,n,i){if(r.length===0)return-1;if(typeof t=="string"?(n=t,t=0):t>2147483647?t=2147483647:t<-2147483648&&(t=-2147483648),t=+t,Ut(t)&&(t=i?0:r.length-1),t<0&&(t=r.length+t),t>=r.length){if(i)return-1;t=r.length-1}else if(t<0)if(i)t=0;else return-1;if(typeof e=="string"&&(e=m.from(e,n)),m.isBuffer(e))return e.length===0?-1:yr(r,e,t,n,i);if(typeof e=="number")return e=e&255,typeof Uint8Array.prototype.indexOf=="function"?i?Uint8Array.prototype.indexOf.call(r,e,t):Uint8Array.prototype.lastIndexOf.call(r,e,t):yr(r,[e],t,n,i);throw new TypeError("val must be string, number or Buffer")}function yr(r,e,t,n,i){let o=1,a=r.length,c=e.length;if(n!==void 0&&(n=String(n).toLowerCase(),n==="ucs2"||n==="ucs-2"||n==="utf16le"||n==="utf-16le")){if(r.length<2||e.length<2)return-1;o=2,a/=2,c/=2,t/=2}function s(f,h){return o===1?f[h]:f.readUInt16BE(h*o)}let u;if(i){let f=-1;for(u=t;u<a;u++)if(s(r,u)===s(e,f===-1?0:u-f)){if(f===-1&&(f=u),u-f+1===c)return f*o}else f!==-1&&(u-=u-f),f=-1}else for(t+c>a&&(t=a-c),u=t;u>=0;u--){let f=!0;for(let h=0;h<c;h++)if(s(r,u+h)!==s(e,h)){f=!1;break}if(f)return u}return-1}m.prototype.includes=function(e,t,n){return this.indexOf(e,t,n)!==-1};m.prototype.indexOf=function(e,t,n){return _r(this,e,t,n,!0)};m.prototype.lastIndexOf=function(e,t,n){return _r(this,e,t,n,!1)};function fi(r,e,t,n){t=Number(t)||0;let i=r.length-t;n?(n=Number(n),n>i&&(n=i)):n=i;let o=e.length;n>o/2&&(n=o/2);let a;for(a=0;a<n;++a){let c=parseInt(e.substr(a*2,2),16);if(Ut(c))return a;r[t+a]=c}return a}function ui(r,e,t,n){return We(It(e,r.length-t),r,t,n)}function hi(r,e,t,n){return We(Ei(e),r,t,n)}function li(r,e,t,n){return We(Fr(e),r,t,n)}function di(r,e,t,n){return We(Bi(e,r.length-t),r,t,n)}m.prototype.write=function(e,t,n,i){if(t===void 0)i="utf8",n=this.length,t=0;else if(n===void 0&&typeof t=="string")i=t,n=this.length,t=0;else if(isFinite(t))t=t>>>0,isFinite(n)?(n=n>>>0,i===void 0&&(i="utf8")):(i=n,n=void 0);else throw new Error("Buffer.write(string, encoding, offset[, length]) is no longer supported");let o=this.length-t;if((n===void 0||n>o)&&(n=o),e.length>0&&(n<0||t<0)||t>this.length)throw new RangeError("Attempt to write outside buffer bounds");i||(i="utf8");let a=!1;for(;;)switch(i){case"hex":return fi(this,e,t,n);case"utf8":case"utf-8":return ui(this,e,t,n);case"ascii":case"latin1":case"binary":return hi(this,e,t,n);case"base64":return li(this,e,t,n);case"ucs2":case"ucs-2":case"utf16le":case"utf-16le":return di(this,e,t,n);default:if(a)throw new TypeError("Unknown encoding: "+i);i=(""+i).toLowerCase(),a=!0}};m.prototype.toJSON=function(){return{type:"Buffer",data:Array.prototype.slice.call(this._arr||this,0)}};function pi(r,e,t){return e===0&&t===r.length?_t.fromByteArray(r):_t.fromByteArray(r.slice(e,t))}function Er(r,e,t){t=Math.min(r.length,t);let n=[],i=e;for(;i<t;){let o=r[i],a=null,c=o>239?4:o>223?3:o>191?2:1;if(i+c<=t){let s,u,f,h;switch(c){case 1:o<128&&(a=o);break;case 2:s=r[i+1],(s&192)===128&&(h=(o&31)<<6|s&63,h>127&&(a=h));break;case 3:s=r[i+1],u=r[i+2],(s&192)===128&&(u&192)===128&&(h=(o&15)<<12|(s&63)<<6|u&63,h>2047&&(h<55296||h>57343)&&(a=h));break;case 4:s=r[i+1],u=r[i+2],f=r[i+3],(s&192)===128&&(u&192)===128&&(f&192)===128&&(h=(o&15)<<18|(s&63)<<12|(u&63)<<6|f&63,h>65535&&h<1114112&&(a=h))}}a===null?(a=65533,c=1):a>65535&&(a-=65536,n.push(a>>>10&1023|55296),a=56320|a&1023),n.push(a),i+=c}return xi(n)}var gr=4096;function xi(r){let e=r.length;if(e<=gr)return String.fromCharCode.apply(String,r);let t="",n=0;for(;n<e;)t+=String.fromCharCode.apply(String,r.slice(n,n+=gr));return t}function yi(r,e,t){let n="";t=Math.min(r.length,t);for(let i=e;i<t;++i)n+=String.fromCharCode(r[i]&127);return n}function gi(r,e,t){let n="";t=Math.min(r.length,t);for(let i=e;i<t;++i)n+=String.fromCharCode(r[i]);return n}function mi(r,e,t){let n=r.length;(!e||e<0)&&(e=0),(!t||t<0||t>n)&&(t=n);let i="";for(let o=e;o<t;++o)i+=Ii[r[o]];return i}function bi(r,e,t){let n=r.slice(e,t),i="";for(let o=0;o<n.length-1;o+=2)i+=String.fromCharCode(n[o]+n[o+1]*256);return i}m.prototype.slice=function(e,t){let n=this.length;e=~~e,t=t===void 0?n:~~t,e<0?(e+=n,e<0&&(e=0)):e>n&&(e=n),t<0?(t+=n,t<0&&(t=0)):t>n&&(t=n),t<e&&(t=e);let i=this.subarray(e,t);return Object.setPrototypeOf(i,m.prototype),i};function j(r,e,t){if(r%1!==0||r<0)throw new RangeError("offset is not uint");if(r+e>t)throw new RangeError("Trying to access beyond buffer length")}m.prototype.readUintLE=m.prototype.readUIntLE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e],o=1,a=0;for(;++a<t&&(o*=256);)i+=this[e+a]*o;return i};m.prototype.readUintBE=m.prototype.readUIntBE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e+--t],o=1;for(;t>0&&(o*=256);)i+=this[e+--t]*o;return i};m.prototype.readUint8=m.prototype.readUInt8=function(e,t){return e=e>>>0,t||j(e,1,this.length),this[e]};m.prototype.readUint16LE=m.prototype.readUInt16LE=function(e,t){return e=e>>>0,t||j(e,2,this.length),this[e]|this[e+1]<<8};m.prototype.readUint16BE=m.prototype.readUInt16BE=function(e,t){return e=e>>>0,t||j(e,2,this.length),this[e]<<8|this[e+1]};m.prototype.readUint32LE=m.prototype.readUInt32LE=function(e,t){return e=e>>>0,t||j(e,4,this.length),(this[e]|this[e+1]<<8|this[e+2]<<16)+this[e+3]*16777216};m.prototype.readUint32BE=m.prototype.readUInt32BE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]*16777216+(this[e+1]<<16|this[e+2]<<8|this[e+3])};m.prototype.readBigUInt64LE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=t+this[++e]*2**8+this[++e]*2**16+this[++e]*2**24,o=this[++e]+this[++e]*2**8+this[++e]*2**16+n*2**24;return BigInt(i)+(BigInt(o)<<BigInt(32))});m.prototype.readBigUInt64BE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=t*2**24+this[++e]*2**16+this[++e]*2**8+this[++e],o=this[++e]*2**24+this[++e]*2**16+this[++e]*2**8+n;return(BigInt(i)<<BigInt(32))+BigInt(o)});m.prototype.readIntLE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=this[e],o=1,a=0;for(;++a<t&&(o*=256);)i+=this[e+a]*o;return o*=128,i>=o&&(i-=Math.pow(2,8*t)),i};m.prototype.readIntBE=function(e,t,n){e=e>>>0,t=t>>>0,n||j(e,t,this.length);let i=t,o=1,a=this[e+--i];for(;i>0&&(o*=256);)a+=this[e+--i]*o;return o*=128,a>=o&&(a-=Math.pow(2,8*t)),a};m.prototype.readInt8=function(e,t){return e=e>>>0,t||j(e,1,this.length),this[e]&128?(255-this[e]+1)*-1:this[e]};m.prototype.readInt16LE=function(e,t){e=e>>>0,t||j(e,2,this.length);let n=this[e]|this[e+1]<<8;return n&32768?n|4294901760:n};m.prototype.readInt16BE=function(e,t){e=e>>>0,t||j(e,2,this.length);let n=this[e+1]|this[e]<<8;return n&32768?n|4294901760:n};m.prototype.readInt32LE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]|this[e+1]<<8|this[e+2]<<16|this[e+3]<<24};m.prototype.readInt32BE=function(e,t){return e=e>>>0,t||j(e,4,this.length),this[e]<<24|this[e+1]<<16|this[e+2]<<8|this[e+3]};m.prototype.readBigInt64LE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=this[e+4]+this[e+5]*2**8+this[e+6]*2**16+(n<<24);return(BigInt(i)<<BigInt(32))+BigInt(t+this[++e]*2**8+this[++e]*2**16+this[++e]*2**24)});m.prototype.readBigInt64BE=pe(function(e){e=e>>>0,Be(e,"offset");let t=this[e],n=this[e+7];(t===void 0||n===void 0)&&Le(e,this.length-8);let i=(t<<24)+this[++e]*2**16+this[++e]*2**8+this[++e];return(BigInt(i)<<BigInt(32))+BigInt(this[++e]*2**24+this[++e]*2**16+this[++e]*2**8+n)});m.prototype.readFloatLE=function(e,t){return e=e>>>0,t||j(e,4,this.length),Ee.read(this,e,!0,23,4)};m.prototype.readFloatBE=function(e,t){return e=e>>>0,t||j(e,4,this.length),Ee.read(this,e,!1,23,4)};m.prototype.readDoubleLE=function(e,t){return e=e>>>0,t||j(e,8,this.length),Ee.read(this,e,!0,52,8)};m.prototype.readDoubleBE=function(e,t){return e=e>>>0,t||j(e,8,this.length),Ee.read(this,e,!1,52,8)};function V(r,e,t,n,i,o){if(!m.isBuffer(r))throw new TypeError('"buffer" argument must be a Buffer instance');if(e>i||e<o)throw new RangeError('"value" argument is out of bounds');if(t+n>r.length)throw new RangeError("Index out of range")}m.prototype.writeUintLE=m.prototype.writeUIntLE=function(e,t,n,i){if(e=+e,t=t>>>0,n=n>>>0,!i){let c=Math.pow(2,8*n)-1;V(this,e,t,n,c,0)}let o=1,a=0;for(this[t]=e&255;++a<n&&(o*=256);)this[t+a]=e/o&255;return t+n};m.prototype.writeUintBE=m.prototype.writeUIntBE=function(e,t,n,i){if(e=+e,t=t>>>0,n=n>>>0,!i){let c=Math.pow(2,8*n)-1;V(this,e,t,n,c,0)}let o=n-1,a=1;for(this[t+o]=e&255;--o>=0&&(a*=256);)this[t+o]=e/a&255;return t+n};m.prototype.writeUint8=m.prototype.writeUInt8=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,1,255,0),this[t]=e&255,t+1};m.prototype.writeUint16LE=m.prototype.writeUInt16LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,65535,0),this[t]=e&255,this[t+1]=e>>>8,t+2};m.prototype.writeUint16BE=m.prototype.writeUInt16BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,65535,0),this[t]=e>>>8,this[t+1]=e&255,t+2};m.prototype.writeUint32LE=m.prototype.writeUInt32LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,4294967295,0),this[t+3]=e>>>24,this[t+2]=e>>>16,this[t+1]=e>>>8,this[t]=e&255,t+4};m.prototype.writeUint32BE=m.prototype.writeUInt32BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,4294967295,0),this[t]=e>>>24,this[t+1]=e>>>16,this[t+2]=e>>>8,this[t+3]=e&255,t+4};function Br(r,e,t,n,i){Ur(e,n,i,r,t,7);let o=Number(e&BigInt(4294967295));r[t++]=o,o=o>>8,r[t++]=o,o=o>>8,r[t++]=o,o=o>>8,r[t++]=o;let a=Number(e>>BigInt(32)&BigInt(4294967295));return r[t++]=a,a=a>>8,r[t++]=a,a=a>>8,r[t++]=a,a=a>>8,r[t++]=a,t}function Ir(r,e,t,n,i){Ur(e,n,i,r,t,7);let o=Number(e&BigInt(4294967295));r[t+7]=o,o=o>>8,r[t+6]=o,o=o>>8,r[t+5]=o,o=o>>8,r[t+4]=o;let a=Number(e>>BigInt(32)&BigInt(4294967295));return r[t+3]=a,a=a>>8,r[t+2]=a,a=a>>8,r[t+1]=a,a=a>>8,r[t]=a,t+8}m.prototype.writeBigUInt64LE=pe(function(e,t=0){return Br(this,e,t,BigInt(0),BigInt("0xffffffffffffffff"))});m.prototype.writeBigUInt64BE=pe(function(e,t=0){return Ir(this,e,t,BigInt(0),BigInt("0xffffffffffffffff"))});m.prototype.writeIntLE=function(e,t,n,i){if(e=+e,t=t>>>0,!i){let s=Math.pow(2,8*n-1);V(this,e,t,n,s-1,-s)}let o=0,a=1,c=0;for(this[t]=e&255;++o<n&&(a*=256);)e<0&&c===0&&this[t+o-1]!==0&&(c=1),this[t+o]=(e/a>>0)-c&255;return t+n};m.prototype.writeIntBE=function(e,t,n,i){if(e=+e,t=t>>>0,!i){let s=Math.pow(2,8*n-1);V(this,e,t,n,s-1,-s)}let o=n-1,a=1,c=0;for(this[t+o]=e&255;--o>=0&&(a*=256);)e<0&&c===0&&this[t+o+1]!==0&&(c=1),this[t+o]=(e/a>>0)-c&255;return t+n};m.prototype.writeInt8=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,1,127,-128),e<0&&(e=255+e+1),this[t]=e&255,t+1};m.prototype.writeInt16LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,32767,-32768),this[t]=e&255,this[t+1]=e>>>8,t+2};m.prototype.writeInt16BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,2,32767,-32768),this[t]=e>>>8,this[t+1]=e&255,t+2};m.prototype.writeInt32LE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,2147483647,-2147483648),this[t]=e&255,this[t+1]=e>>>8,this[t+2]=e>>>16,this[t+3]=e>>>24,t+4};m.prototype.writeInt32BE=function(e,t,n){return e=+e,t=t>>>0,n||V(this,e,t,4,2147483647,-2147483648),e<0&&(e=4294967295+e+1),this[t]=e>>>24,this[t+1]=e>>>16,this[t+2]=e>>>8,this[t+3]=e&255,t+4};m.prototype.writeBigInt64LE=pe(function(e,t=0){return Br(this,e,t,-BigInt("0x8000000000000000"),BigInt("0x7fffffffffffffff"))});m.prototype.writeBigInt64BE=pe(function(e,t=0){return Ir(this,e,t,-BigInt("0x8000000000000000"),BigInt("0x7fffffffffffffff"))});function Ar(r,e,t,n,i,o){if(t+n>r.length)throw new RangeError("Index out of range");if(t<0)throw new RangeError("Index out of range")}function Cr(r,e,t,n,i){return e=+e,t=t>>>0,i||Ar(r,e,t,4,34028234663852886e22,-34028234663852886e22),Ee.write(r,e,t,n,23,4),t+4}m.prototype.writeFloatLE=function(e,t,n){return Cr(this,e,t,!0,n)};m.prototype.writeFloatBE=function(e,t,n){return Cr(this,e,t,!1,n)};function Sr(r,e,t,n,i){return e=+e,t=t>>>0,i||Ar(r,e,t,8,17976931348623157e292,-17976931348623157e292),Ee.write(r,e,t,n,52,8),t+8}m.prototype.writeDoubleLE=function(e,t,n){return Sr(this,e,t,!0,n)};m.prototype.writeDoubleBE=function(e,t,n){return Sr(this,e,t,!1,n)};m.prototype.copy=function(e,t,n,i){if(!m.isBuffer(e))throw new TypeError("argument should be a Buffer");if(n||(n=0),!i&&i!==0&&(i=this.length),t>=e.length&&(t=e.length),t||(t=0),i>0&&i<n&&(i=n),i===n||e.length===0||this.length===0)return 0;if(t<0)throw new RangeError("targetStart out of bounds");if(n<0||n>=this.length)throw new RangeError("Index out of range");if(i<0)throw new RangeError("sourceEnd out of bounds");i>this.length&&(i=this.length),e.length-t<i-n&&(i=e.length-t+n);let o=i-n;return this===e&&typeof Uint8Array.prototype.copyWithin=="function"?this.copyWithin(t,n,i):Uint8Array.prototype.set.call(e,this.subarray(n,i),t),o};m.prototype.fill=function(e,t,n,i){if(typeof e=="string"){if(typeof t=="string"?(i=t,t=0,n=this.length):typeof n=="string"&&(i=n,n=this.length),i!==void 0&&typeof i!="string")throw new TypeError("encoding must be a string");if(typeof i=="string"&&!m.isEncoding(i))throw new TypeError("Unknown encoding: "+i);if(e.length===1){let a=e.charCodeAt(0);(i==="utf8"&&a<128||i==="latin1")&&(e=a)}}else typeof e=="number"?e=e&255:typeof e=="boolean"&&(e=Number(e));if(t<0||this.length<t||this.length<n)throw new RangeError("Out of range index");if(n<=t)return this;t=t>>>0,n=n===void 0?this.length:n>>>0,e||(e=0);let o;if(typeof e=="number")for(o=t;o<n;++o)this[o]=e;else{let a=m.isBuffer(e)?e:m.from(e,i),c=a.length;if(c===0)throw new TypeError('The value "'+e+'" is invalid for argument "value"');for(o=0;o<n-t;++o)this[o+t]=a[o%c]}return this};var _e={};function St(r,e,t){_e[r]=class extends t{constructor(){super(),Object.defineProperty(this,"message",{value:e.apply(this,arguments),writable:!0,configurable:!0}),this.name=`${this.name} [${r}]`,this.stack,delete this.name}get code(){return r}set code(i){Object.defineProperty(this,"code",{configurable:!0,enumerable:!0,value:i,writable:!0})}toString(){return`${this.name} [${r}]: ${this.message}`}}}St("ERR_BUFFER_OUT_OF_BOUNDS",function(r){return r?`${r} is outside of buffer bounds`:"Attempt to access memory outside buffer bounds"},RangeError);St("ERR_INVALID_ARG_TYPE",function(r,e){return`The "${r}" argument must be of type number. Received type ${typeof e}`},TypeError);St("ERR_OUT_OF_RANGE",function(r,e,t){let n=`The value of "${r}" is out of range.`,i=t;return Number.isInteger(t)&&Math.abs(t)>2**32?i=mr(String(t)):typeof t=="bigint"&&(i=String(t),(t>BigInt(2)**BigInt(32)||t<-(BigInt(2)**BigInt(32)))&&(i=mr(i)),i+="n"),n+=` It must be ${e}. Received ${i}`,n},RangeError);function mr(r){let e="",t=r.length,n=r[0]==="-"?1:0;for(;t>=n+4;t-=3)e=`_${r.slice(t-3,t)}${e}`;return`${r.slice(0,t)}${e}`}function vi(r,e,t){Be(e,"offset"),(r[e]===void 0||r[e+t]===void 0)&&Le(e,r.length-(t+1))}function Ur(r,e,t,n,i,o){if(r>t||r<e){let a=typeof e=="bigint"?"n":"",c;throw o>3?e===0||e===BigInt(0)?c=`>= 0${a} and < 2${a} ** ${(o+1)*8}${a}`:c=`>= -(2${a} ** ${(o+1)*8-1}${a}) and < 2 ** ${(o+1)*8-1}${a}`:c=`>= ${e}${a} and <= ${t}${a}`,new _e.ERR_OUT_OF_RANGE("value",c,r)}vi(n,i,o)}function Be(r,e){if(typeof r!="number")throw new _e.ERR_INVALID_ARG_TYPE(e,"number",r)}function Le(r,e,t){throw Math.floor(r)!==r?(Be(r,t),new _e.ERR_OUT_OF_RANGE(t||"offset","an integer",r)):e<0?new _e.ERR_BUFFER_OUT_OF_BOUNDS:new _e.ERR_OUT_OF_RANGE(t||"offset",`>= ${t?1:0} and <= ${e}`,r)}var wi=/[^+/0-9A-Za-z-_]/g;function _i(r){if(r=r.split("=")[0],r=r.trim().replace(wi,""),r.length<2)return"";for(;r.length%4!==0;)r=r+"=";return r}function It(r,e){e=e||1/0;let t,n=r.length,i=null,o=[];for(let a=0;a<n;++a){if(t=r.charCodeAt(a),t>55295&&t<57344){if(!i){if(t>56319){(e-=3)>-1&&o.push(239,191,189);continue}else if(a+1===n){(e-=3)>-1&&o.push(239,191,189);continue}i=t;continue}if(t<56320){(e-=3)>-1&&o.push(239,191,189),i=t;continue}t=(i-55296<<10|t-56320)+65536}else i&&(e-=3)>-1&&o.push(239,191,189);if(i=null,t<128){if((e-=1)<0)break;o.push(t)}else if(t<2048){if((e-=2)<0)break;o.push(t>>6|192,t&63|128)}else if(t<65536){if((e-=3)<0)break;o.push(t>>12|224,t>>6&63|128,t&63|128)}else if(t<1114112){if((e-=4)<0)break;o.push(t>>18|240,t>>12&63|128,t>>6&63|128,t&63|128)}else throw new Error("Invalid code point")}return o}function Ei(r){let e=[];for(let t=0;t<r.length;++t)e.push(r.charCodeAt(t)&255);return e}function Bi(r,e){let t,n,i,o=[];for(let a=0;a<r.length&&!((e-=2)<0);++a)t=r.charCodeAt(a),n=t>>8,i=t%256,o.push(i),o.push(n);return o}function Fr(r){return _t.toByteArray(_i(r))}function We(r,e,t,n){let i;for(i=0;i<n&&!(i+t>=e.length||i>=r.length);++i)e[i+t]=r[i];return i}function ce(r,e){return r instanceof e||r!=null&&r.constructor!=null&&r.constructor.name!=null&&r.constructor.name===e.name}function Ut(r){return r!==r}var Ii=(function(){let r="0123456789abcdef",e=new Array(256);for(let t=0;t<16;++t){let n=t*16;for(let i=0;i<16;++i)e[n+i]=r[t]+r[i]}return e})();function pe(r){return typeof BigInt>"u"?Ai:r}function Ai(){throw new Error("BigInt not supported")}});var kr=z(()=>{});var X=z((Ke,Rr)=>{(function(r,e){typeof Ke=="object"?Rr.exports=Ke=e():typeof define=="function"&&define.amd?define([],e):r.CryptoJS=e()})(Ke,function(){var r=r||(function(e,t){var n;if(typeof window<"u"&&window.crypto&&(n=window.crypto),typeof self<"u"&&self.crypto&&(n=self.crypto),typeof globalThis<"u"&&globalThis.crypto&&(n=globalThis.crypto),!n&&typeof window<"u"&&window.msCrypto&&(n=window.msCrypto),!n&&typeof global<"u"&&global.crypto&&(n=global.crypto),!n&&typeof Xt=="function")try{n=kr()}catch{}var i=function(){if(n){if(typeof n.getRandomValues=="function")try{return n.getRandomValues(new Uint32Array(1))[0]}catch{}if(typeof n.randomBytes=="function")try{return n.randomBytes(4).readInt32LE()}catch{}}throw new Error("Native crypto module could not be used to get secure random number.")},o=Object.create||(function(){function l(){}return function(p){var g;return l.prototype=p,g=new l,l.prototype=null,g}})(),a={},c=a.lib={},s=c.Base=(function(){return{extend:function(l){var p=o(this);return l&&p.mixIn(l),(!p.hasOwnProperty("init")||this.init===p.init)&&(p.init=function(){p.$super.init.apply(this,arguments)}),p.init.prototype=p,p.$super=this,p},create:function(){var l=this.extend();return l.init.apply(l,arguments),l},init:function(){},mixIn:function(l){for(var p in l)l.hasOwnProperty(p)&&(this[p]=l[p]);l.hasOwnProperty("toString")&&(this.toString=l.toString)},clone:function(){return this.init.prototype.extend(this)}}})(),u=c.WordArray=s.extend({init:function(l,p){l=this.words=l||[],p!=t?this.sigBytes=p:this.sigBytes=l.length*4},toString:function(l){return(l||h).stringify(this)},concat:function(l){var p=this.words,g=l.words,v=this.sigBytes,U=l.sigBytes;if(this.clamp(),v%4)for(var R=0;R<U;R++){var L=g[R>>>2]>>>24-R%4*8&255;p[v+R>>>2]|=L<<24-(v+R)%4*8}else for(var N=0;N<U;N+=4)p[v+N>>>2]=g[N>>>2];return this.sigBytes+=U,this},clamp:function(){var l=this.words,p=this.sigBytes;l[p>>>2]&=4294967295<<32-p%4*8,l.length=e.ceil(p/4)},clone:function(){var l=s.clone.call(this);return l.words=this.words.slice(0),l},random:function(l){for(var p=[],g=0;g<l;g+=4)p.push(i());return new u.init(p,l)}}),f=a.enc={},h=f.Hex={stringify:function(l){for(var p=l.words,g=l.sigBytes,v=[],U=0;U<g;U++){var R=p[U>>>2]>>>24-U%4*8&255;v.push((R>>>4).toString(16)),v.push((R&15).toString(16))}return v.join("")},parse:function(l){for(var p=l.length,g=[],v=0;v<p;v+=2)g[v>>>3]|=parseInt(l.substr(v,2),16)<<24-v%8*4;return new u.init(g,p/2)}},d=f.Latin1={stringify:function(l){for(var p=l.words,g=l.sigBytes,v=[],U=0;U<g;U++){var R=p[U>>>2]>>>24-U%4*8&255;v.push(String.fromCharCode(R))}return v.join("")},parse:function(l){for(var p=l.length,g=[],v=0;v<p;v++)g[v>>>2]|=(l.charCodeAt(v)&255)<<24-v%4*8;return new u.init(g,p)}},x=f.Utf8={stringify:function(l){try{return decodeURIComponent(escape(d.stringify(l)))}catch{throw new Error("Malformed UTF-8 data")}},parse:function(l){return d.parse(unescape(encodeURIComponent(l)))}},y=c.BufferedBlockAlgorithm=s.extend({reset:function(){this._data=new u.init,this._nDataBytes=0},_append:function(l){typeof l=="string"&&(l=x.parse(l)),this._data.concat(l),this._nDataBytes+=l.sigBytes},_process:function(l){var p,g=this._data,v=g.words,U=g.sigBytes,R=this.blockSize,L=R*4,N=U/L;l?N=e.ceil(N):N=e.max((N|0)-this._minBufferSize,0);var k=N*R,T=e.min(k*4,U);if(k){for(var b=0;b<k;b+=R)this._doProcessBlock(v,b);p=v.splice(0,k),g.sigBytes-=T}return new u.init(p,T)},clone:function(){var l=s.clone.call(this);return l._data=this._data.clone(),l},_minBufferSize:0}),I=c.Hasher=y.extend({cfg:s.extend(),init:function(l){this.cfg=this.cfg.extend(l),this.reset()},reset:function(){y.reset.call(this),this._doReset()},update:function(l){return this._append(l),this._process(),this},finalize:function(l){l&&this._append(l);var p=this._doFinalize();return p},blockSize:512/32,_createHelper:function(l){return function(p,g){return new l.init(g).finalize(p)}},_createHmacHelper:function(l){return function(p,g){return new F.HMAC.init(l,g).finalize(p)}}}),F=a.algo={};return a})(Math);return r})});var Ft=z((Ge,Dr)=>{(function(r,e){typeof Ge=="object"?Dr.exports=Ge=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ge,function(r){return(function(e){var t=r,n=t.lib,i=n.WordArray,o=n.Hasher,a=t.algo,c=[];(function(){for(var x=0;x<64;x++)c[x]=e.abs(e.sin(x+1))*4294967296|0})();var s=a.MD5=o.extend({_doReset:function(){this._hash=new i.init([1732584193,4023233417,2562383102,271733878])},_doProcessBlock:function(x,y){for(var I=0;I<16;I++){var F=y+I,l=x[F];x[F]=(l<<8|l>>>24)&16711935|(l<<24|l>>>8)&4278255360}var p=this._hash.words,g=x[y+0],v=x[y+1],U=x[y+2],R=x[y+3],L=x[y+4],N=x[y+5],k=x[y+6],T=x[y+7],b=x[y+8],A=x[y+9],D=x[y+10],w=x[y+11],H=x[y+12],O=x[y+13],P=x[y+14],q=x[y+15],_=p[0],E=p[1],C=p[2],B=p[3];_=u(_,E,C,B,g,7,c[0]),B=u(B,_,E,C,v,12,c[1]),C=u(C,B,_,E,U,17,c[2]),E=u(E,C,B,_,R,22,c[3]),_=u(_,E,C,B,L,7,c[4]),B=u(B,_,E,C,N,12,c[5]),C=u(C,B,_,E,k,17,c[6]),E=u(E,C,B,_,T,22,c[7]),_=u(_,E,C,B,b,7,c[8]),B=u(B,_,E,C,A,12,c[9]),C=u(C,B,_,E,D,17,c[10]),E=u(E,C,B,_,w,22,c[11]),_=u(_,E,C,B,H,7,c[12]),B=u(B,_,E,C,O,12,c[13]),C=u(C,B,_,E,P,17,c[14]),E=u(E,C,B,_,q,22,c[15]),_=f(_,E,C,B,v,5,c[16]),B=f(B,_,E,C,k,9,c[17]),C=f(C,B,_,E,w,14,c[18]),E=f(E,C,B,_,g,20,c[19]),_=f(_,E,C,B,N,5,c[20]),B=f(B,_,E,C,D,9,c[21]),C=f(C,B,_,E,q,14,c[22]),E=f(E,C,B,_,L,20,c[23]),_=f(_,E,C,B,A,5,c[24]),B=f(B,_,E,C,P,9,c[25]),C=f(C,B,_,E,R,14,c[26]),E=f(E,C,B,_,b,20,c[27]),_=f(_,E,C,B,O,5,c[28]),B=f(B,_,E,C,U,9,c[29]),C=f(C,B,_,E,T,14,c[30]),E=f(E,C,B,_,H,20,c[31]),_=h(_,E,C,B,N,4,c[32]),B=h(B,_,E,C,b,11,c[33]),C=h(C,B,_,E,w,16,c[34]),E=h(E,C,B,_,P,23,c[35]),_=h(_,E,C,B,v,4,c[36]),B=h(B,_,E,C,L,11,c[37]),C=h(C,B,_,E,T,16,c[38]),E=h(E,C,B,_,D,23,c[39]),_=h(_,E,C,B,O,4,c[40]),B=h(B,_,E,C,g,11,c[41]),C=h(C,B,_,E,R,16,c[42]),E=h(E,C,B,_,k,23,c[43]),_=h(_,E,C,B,A,4,c[44]),B=h(B,_,E,C,H,11,c[45]),C=h(C,B,_,E,q,16,c[46]),E=h(E,C,B,_,U,23,c[47]),_=d(_,E,C,B,g,6,c[48]),B=d(B,_,E,C,T,10,c[49]),C=d(C,B,_,E,P,15,c[50]),E=d(E,C,B,_,N,21,c[51]),_=d(_,E,C,B,H,6,c[52]),B=d(B,_,E,C,R,10,c[53]),C=d(C,B,_,E,D,15,c[54]),E=d(E,C,B,_,v,21,c[55]),_=d(_,E,C,B,b,6,c[56]),B=d(B,_,E,C,q,10,c[57]),C=d(C,B,_,E,k,15,c[58]),E=d(E,C,B,_,O,21,c[59]),_=d(_,E,C,B,L,6,c[60]),B=d(B,_,E,C,w,10,c[61]),C=d(C,B,_,E,U,15,c[62]),E=d(E,C,B,_,A,21,c[63]),p[0]=p[0]+_|0,p[1]=p[1]+E|0,p[2]=p[2]+C|0,p[3]=p[3]+B|0},_doFinalize:function(){var x=this._data,y=x.words,I=this._nDataBytes*8,F=x.sigBytes*8;y[F>>>5]|=128<<24-F%32;var l=e.floor(I/4294967296),p=I;y[(F+64>>>9<<4)+15]=(l<<8|l>>>24)&16711935|(l<<24|l>>>8)&4278255360,y[(F+64>>>9<<4)+14]=(p<<8|p>>>24)&16711935|(p<<24|p>>>8)&4278255360,x.sigBytes=(y.length+1)*4,this._process();for(var g=this._hash,v=g.words,U=0;U<4;U++){var R=v[U];v[U]=(R<<8|R>>>24)&16711935|(R<<24|R>>>8)&4278255360}return g},clone:function(){var x=o.clone.call(this);return x._hash=this._hash.clone(),x}});function u(x,y,I,F,l,p,g){var v=x+(y&I|~y&F)+l+g;return(v<<p|v>>>32-p)+y}function f(x,y,I,F,l,p,g){var v=x+(y&F|I&~F)+l+g;return(v<<p|v>>>32-p)+y}function h(x,y,I,F,l,p,g){var v=x+(y^I^F)+l+g;return(v<<p|v>>>32-p)+y}function d(x,y,I,F,l,p,g){var v=x+(I^(y|~F))+l+g;return(v<<p|v>>>32-p)+y}t.MD5=o._createHelper(s),t.HmacMD5=o._createHmacHelper(s)})(Math),r.MD5})});var Tr=z((Ye,Nr)=>{(function(r,e){typeof Ye=="object"?Nr.exports=Ye=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ye,function(r){return(function(e){var t=r,n=t.lib,i=n.Base,o=n.WordArray,a=t.x64={},c=a.Word=i.extend({init:function(u,f){this.high=u,this.low=f}}),s=a.WordArray=i.extend({init:function(u,f){u=this.words=u||[],f!=e?this.sigBytes=f:this.sigBytes=u.length*8},toX32:function(){for(var u=this.words,f=u.length,h=[],d=0;d<f;d++){var x=u[d];h.push(x.high),h.push(x.low)}return o.create(h,this.sigBytes)},clone:function(){for(var u=i.clone.call(this),f=u.words=this.words.slice(0),h=f.length,d=0;d<h;d++)f[d]=f[d].clone();return u}})})(),r})});var Hr=z((Xe,Lr)=>{(function(r,e,t){typeof Xe=="object"?Lr.exports=Xe=e(X(),Tr()):typeof define=="function"&&define.amd?define(["./core","./x64-core"],e):e(r.CryptoJS)})(Xe,function(r){return(function(){var e=r,t=e.lib,n=t.Hasher,i=e.x64,o=i.Word,a=i.WordArray,c=e.algo;function s(){return o.create.apply(o,arguments)}var u=[s(1116352408,3609767458),s(1899447441,602891725),s(3049323471,3964484399),s(3921009573,2173295548),s(961987163,4081628472),s(1508970993,3053834265),s(2453635748,2937671579),s(2870763221,3664609560),s(3624381080,2734883394),s(310598401,1164996542),s(607225278,1323610764),s(1426881987,3590304994),s(1925078388,4068182383),s(2162078206,991336113),s(2614888103,633803317),s(3248222580,3479774868),s(3835390401,2666613458),s(4022224774,944711139),s(264347078,2341262773),s(604807628,2007800933),s(770255983,1495990901),s(1249150122,1856431235),s(1555081692,3175218132),s(1996064986,2198950837),s(2554220882,3999719339),s(2821834349,766784016),s(2952996808,2566594879),s(3210313671,3203337956),s(3336571891,1034457026),s(3584528711,2466948901),s(113926993,3758326383),s(338241895,168717936),s(666307205,1188179964),s(773529912,1546045734),s(1294757372,1522805485),s(1396182291,2643833823),s(1695183700,2343527390),s(1986661051,1014477480),s(2177026350,1206759142),s(2456956037,344077627),s(2730485921,1290863460),s(2820302411,3158454273),s(3259730800,3505952657),s(3345764771,106217008),s(3516065817,3606008344),s(3600352804,1432725776),s(4094571909,1467031594),s(275423344,851169720),s(430227734,3100823752),s(506948616,1363258195),s(659060556,3750685593),s(883997877,3785050280),s(958139571,3318307427),s(1322822218,3812723403),s(1537002063,2003034995),s(1747873779,3602036899),s(1955562222,1575990012),s(2024104815,1125592928),s(2227730452,2716904306),s(2361852424,442776044),s(2428436474,593698344),s(2756734187,3733110249),s(3204031479,2999351573),s(3329325298,3815920427),s(3391569614,3928383900),s(3515267271,566280711),s(3940187606,3454069534),s(4118630271,4000239992),s(116418474,1914138554),s(174292421,2731055270),s(289380356,3203993006),s(460393269,320620315),s(685471733,587496836),s(852142971,1086792851),s(1017036298,365543100),s(1126000580,2618297676),s(1288033470,3409855158),s(1501505948,4234509866),s(1607167915,987167468),s(1816402316,1246189591)],f=[];(function(){for(var d=0;d<80;d++)f[d]=s()})();var h=c.SHA512=n.extend({_doReset:function(){this._hash=new a.init([new o.init(1779033703,4089235720),new o.init(3144134277,2227873595),new o.init(1013904242,4271175723),new o.init(2773480762,1595750129),new o.init(1359893119,2917565137),new o.init(2600822924,725511199),new o.init(528734635,4215389547),new o.init(1541459225,327033209)])},_doProcessBlock:function(d,x){for(var y=this._hash.words,I=y[0],F=y[1],l=y[2],p=y[3],g=y[4],v=y[5],U=y[6],R=y[7],L=I.high,N=I.low,k=F.high,T=F.low,b=l.high,A=l.low,D=p.high,w=p.low,H=g.high,O=g.low,P=v.high,q=v.low,_=U.high,E=U.low,C=R.high,B=R.low,Q=L,$=N,Se=k,me=T,Ue=b,be=A,xt=D,Fe=w,ee=H,W=O,Me=P,ke=q,ze=_,Re=E,yt=C,De=B,te=0;te<80;te++){var G,le,qe=f[te];if(te<16)le=qe.high=d[x+te*2]|0,G=qe.low=d[x+te*2+1]|0;else{var Pt=f[te-15],ve=Pt.high,Ne=Pt.low,In=(ve>>>1|Ne<<31)^(ve>>>8|Ne<<24)^ve>>>7,Mt=(Ne>>>1|ve<<31)^(Ne>>>8|ve<<24)^(Ne>>>7|ve<<25),zt=f[te-2],we=zt.high,Te=zt.low,An=(we>>>19|Te<<13)^(we<<3|Te>>>29)^we>>>6,qt=(Te>>>19|we<<13)^(Te<<3|we>>>29)^(Te>>>6|we<<26),jt=f[te-7],Cn=jt.high,Sn=jt.low,Vt=f[te-16],Un=Vt.high,$t=Vt.low;G=Mt+Sn,le=In+Cn+(G>>>0<Mt>>>0?1:0),G=G+qt,le=le+An+(G>>>0<qt>>>0?1:0),G=G+$t,le=le+Un+(G>>>0<$t>>>0?1:0),qe.high=le,qe.low=G}var Fn=ee&Me^~ee&ze,Wt=W&ke^~W&Re,kn=Q&Se^Q&Ue^Se&Ue,Rn=$&me^$&be^me&be,Dn=(Q>>>28|$<<4)^(Q<<30|$>>>2)^(Q<<25|$>>>7),Jt=($>>>28|Q<<4)^($<<30|Q>>>2)^($<<25|Q>>>7),Nn=(ee>>>14|W<<18)^(ee>>>18|W<<14)^(ee<<23|W>>>9),Tn=(W>>>14|ee<<18)^(W>>>18|ee<<14)^(W<<23|ee>>>9),Kt=u[te],Ln=Kt.high,Gt=Kt.low,J=De+Tn,de=yt+Nn+(J>>>0<De>>>0?1:0),J=J+Wt,de=de+Fn+(J>>>0<Wt>>>0?1:0),J=J+Gt,de=de+Ln+(J>>>0<Gt>>>0?1:0),J=J+G,de=de+le+(J>>>0<G>>>0?1:0),Yt=Jt+Rn,Hn=Dn+kn+(Yt>>>0<Jt>>>0?1:0);yt=ze,De=Re,ze=Me,Re=ke,Me=ee,ke=W,W=Fe+J|0,ee=xt+de+(W>>>0<Fe>>>0?1:0)|0,xt=Ue,Fe=be,Ue=Se,be=me,Se=Q,me=$,$=J+Yt|0,Q=de+Hn+($>>>0<J>>>0?1:0)|0}N=I.low=N+$,I.high=L+Q+(N>>>0<$>>>0?1:0),T=F.low=T+me,F.high=k+Se+(T>>>0<me>>>0?1:0),A=l.low=A+be,l.high=b+Ue+(A>>>0<be>>>0?1:0),w=p.low=w+Fe,p.high=D+xt+(w>>>0<Fe>>>0?1:0),O=g.low=O+W,g.high=H+ee+(O>>>0<W>>>0?1:0),q=v.low=q+ke,v.high=P+Me+(q>>>0<ke>>>0?1:0),E=U.low=E+Re,U.high=_+ze+(E>>>0<Re>>>0?1:0),B=R.low=B+De,R.high=C+yt+(B>>>0<De>>>0?1:0)},_doFinalize:function(){var d=this._data,x=d.words,y=this._nDataBytes*8,I=d.sigBytes*8;x[I>>>5]|=128<<24-I%32,x[(I+128>>>10<<5)+30]=Math.floor(y/4294967296),x[(I+128>>>10<<5)+31]=y,d.sigBytes=x.length*4,this._process();var F=this._hash.toX32();return F},clone:function(){var d=n.clone.call(this);return d._hash=this._hash.clone(),d},blockSize:1024/32});e.SHA512=n._createHelper(h),e.HmacSHA512=n._createHmacHelper(h)})(),r.SHA512})});var Pr=z((Ze,Or)=>{(function(r,e){typeof Ze=="object"?Or.exports=Ze=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Ze,function(r){return(function(){var e=r,t=e.lib,n=t.WordArray,i=e.enc,o=i.Base64={stringify:function(c){var s=c.words,u=c.sigBytes,f=this._map;c.clamp();for(var h=[],d=0;d<u;d+=3)for(var x=s[d>>>2]>>>24-d%4*8&255,y=s[d+1>>>2]>>>24-(d+1)%4*8&255,I=s[d+2>>>2]>>>24-(d+2)%4*8&255,F=x<<16|y<<8|I,l=0;l<4&&d+l*.75<u;l++)h.push(f.charAt(F>>>6*(3-l)&63));var p=f.charAt(64);if(p)for(;h.length%4;)h.push(p);return h.join("")},parse:function(c){var s=c.length,u=this._map,f=this._reverseMap;if(!f){f=this._reverseMap=[];for(var h=0;h<u.length;h++)f[u.charCodeAt(h)]=h}var d=u.charAt(64);if(d){var x=c.indexOf(d);x!==-1&&(s=x)}return a(c,s,f)},_map:"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/="};function a(c,s,u){for(var f=[],h=0,d=0;d<s;d++)if(d%4){var x=u[c.charCodeAt(d-1)]<<d%4*2,y=u[c.charCodeAt(d)]>>>6-d%4*2,I=x|y;f[h>>>2]|=I<<24-h%4*8,h++}return n.create(f,h)}})(),r.enc.Base64})});var zr=z((Qe,Mr)=>{(function(r,e){typeof Qe=="object"?Mr.exports=Qe=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(Qe,function(r){return(function(){var e=r,t=e.lib,n=t.WordArray,i=t.Hasher,o=e.algo,a=[],c=o.SHA1=i.extend({_doReset:function(){this._hash=new n.init([1732584193,4023233417,2562383102,271733878,3285377520])},_doProcessBlock:function(s,u){for(var f=this._hash.words,h=f[0],d=f[1],x=f[2],y=f[3],I=f[4],F=0;F<80;F++){if(F<16)a[F]=s[u+F]|0;else{var l=a[F-3]^a[F-8]^a[F-14]^a[F-16];a[F]=l<<1|l>>>31}var p=(h<<5|h>>>27)+I+a[F];F<20?p+=(d&x|~d&y)+1518500249:F<40?p+=(d^x^y)+1859775393:F<60?p+=(d&x|d&y|x&y)-1894007588:p+=(d^x^y)-899497514,I=y,y=x,x=d<<30|d>>>2,d=h,h=p}f[0]=f[0]+h|0,f[1]=f[1]+d|0,f[2]=f[2]+x|0,f[3]=f[3]+y|0,f[4]=f[4]+I|0},_doFinalize:function(){var s=this._data,u=s.words,f=this._nDataBytes*8,h=s.sigBytes*8;return u[h>>>5]|=128<<24-h%32,u[(h+64>>>9<<4)+14]=Math.floor(f/4294967296),u[(h+64>>>9<<4)+15]=f,s.sigBytes=u.length*4,this._process(),this._hash},clone:function(){var s=i.clone.call(this);return s._hash=this._hash.clone(),s}});e.SHA1=i._createHelper(c),e.HmacSHA1=i._createHmacHelper(c)})(),r.SHA1})});var jr=z((et,qr)=>{(function(r,e){typeof et=="object"?qr.exports=et=e(X()):typeof define=="function"&&define.amd?define(["./core"],e):e(r.CryptoJS)})(et,function(r){(function(){var e=r,t=e.lib,n=t.Base,i=e.enc,o=i.Utf8,a=e.algo,c=a.HMAC=n.extend({init:function(s,u){s=this._hasher=new s.init,typeof u=="string"&&(u=o.parse(u));var f=s.blockSize,h=f*4;u.sigBytes>h&&(u=s.finalize(u)),u.clamp();for(var d=this._oKey=u.clone(),x=this._iKey=u.clone(),y=d.words,I=x.words,F=0;F<f;F++)y[F]^=1549556828,I[F]^=909522486;d.sigBytes=x.sigBytes=h,this.reset()},reset:function(){var s=this._hasher;s.reset(),s.update(this._iKey)},update:function(s){return this._hasher.update(s),this},finalize:function(s){var u=this._hasher,f=u.finalize(s);u.reset();var h=u.finalize(this._oKey.clone().concat(f));return h}})})()})});var kt=z((tt,Vr)=>{(function(r,e,t){typeof tt=="object"?Vr.exports=tt=e(X(),zr(),jr()):typeof define=="function"&&define.amd?define(["./core","./sha1","./hmac"],e):e(r.CryptoJS)})(tt,function(r){return(function(){var e=r,t=e.lib,n=t.Base,i=t.WordArray,o=e.algo,a=o.MD5,c=o.EvpKDF=n.extend({cfg:n.extend({keySize:128/32,hasher:a,iterations:1}),init:function(s){this.cfg=this.cfg.extend(s)},compute:function(s,u){for(var f,h=this.cfg,d=h.hasher.create(),x=i.create(),y=x.words,I=h.keySize,F=h.iterations;y.length<I;){f&&d.update(f),f=d.update(s).finalize(u),d.reset();for(var l=1;l<F;l++)f=d.finalize(f),d.reset();x.concat(f)}return x.sigBytes=I*4,x}});e.EvpKDF=function(s,u,f){return c.create(f).compute(s,u)}})(),r.EvpKDF})});var Rt=z((rt,$r)=>{(function(r,e,t){typeof rt=="object"?$r.exports=rt=e(X(),kt()):typeof define=="function"&&define.amd?define(["./core","./evpkdf"],e):e(r.CryptoJS)})(rt,function(r){r.lib.Cipher||(function(e){var t=r,n=t.lib,i=n.Base,o=n.WordArray,a=n.BufferedBlockAlgorithm,c=t.enc,s=c.Utf8,u=c.Base64,f=t.algo,h=f.EvpKDF,d=n.Cipher=a.extend({cfg:i.extend(),createEncryptor:function(b,A){return this.create(this._ENC_XFORM_MODE,b,A)},createDecryptor:function(b,A){return this.create(this._DEC_XFORM_MODE,b,A)},init:function(b,A,D){this.cfg=this.cfg.extend(D),this._xformMode=b,this._key=A,this.reset()},reset:function(){a.reset.call(this),this._doReset()},process:function(b){return this._append(b),this._process()},finalize:function(b){b&&this._append(b);var A=this._doFinalize();return A},keySize:128/32,ivSize:128/32,_ENC_XFORM_MODE:1,_DEC_XFORM_MODE:2,_createHelper:(function(){function b(A){return typeof A=="string"?T:L}return function(A){return{encrypt:function(D,w,H){return b(w).encrypt(A,D,w,H)},decrypt:function(D,w,H){return b(w).decrypt(A,D,w,H)}}}})()}),x=n.StreamCipher=d.extend({_doFinalize:function(){var b=this._process(!0);return b},blockSize:1}),y=t.mode={},I=n.BlockCipherMode=i.extend({createEncryptor:function(b,A){return this.Encryptor.create(b,A)},createDecryptor:function(b,A){return this.Decryptor.create(b,A)},init:function(b,A){this._cipher=b,this._iv=A}}),F=y.CBC=(function(){var b=I.extend();b.Encryptor=b.extend({processBlock:function(D,w){var H=this._cipher,O=H.blockSize;A.call(this,D,w,O),H.encryptBlock(D,w),this._prevBlock=D.slice(w,w+O)}}),b.Decryptor=b.extend({processBlock:function(D,w){var H=this._cipher,O=H.blockSize,P=D.slice(w,w+O);H.decryptBlock(D,w),A.call(this,D,w,O),this._prevBlock=P}});function A(D,w,H){var O,P=this._iv;P?(O=P,this._iv=e):O=this._prevBlock;for(var q=0;q<H;q++)D[w+q]^=O[q]}return b})(),l=t.pad={},p=l.Pkcs7={pad:function(b,A){for(var D=A*4,w=D-b.sigBytes%D,H=w<<24|w<<16|w<<8|w,O=[],P=0;P<w;P+=4)O.push(H);var q=o.create(O,w);b.concat(q)},unpad:function(b){var A=b.words[b.sigBytes-1>>>2]&255;b.sigBytes-=A}},g=n.BlockCipher=d.extend({cfg:d.cfg.extend({mode:F,padding:p}),reset:function(){var b;d.reset.call(this);var A=this.cfg,D=A.iv,w=A.mode;this._xformMode==this._ENC_XFORM_MODE?b=w.createEncryptor:(b=w.createDecryptor,this._minBufferSize=1),this._mode&&this._mode.__creator==b?this._mode.init(this,D&&D.words):(this._mode=b.call(w,this,D&&D.words),this._mode.__creator=b)},_doProcessBlock:function(b,A){this._mode.processBlock(b,A)},_doFinalize:function(){var b,A=this.cfg.padding;return this._xformMode==this._ENC_XFORM_MODE?(A.pad(this._data,this.blockSize),b=this._process(!0)):(b=this._process(!0),A.unpad(b)),b},blockSize:128/32}),v=n.CipherParams=i.extend({init:function(b){this.mixIn(b)},toString:function(b){return(b||this.formatter).stringify(this)}}),U=t.format={},R=U.OpenSSL={stringify:function(b){var A,D=b.ciphertext,w=b.salt;return w?A=o.create([1398893684,1701076831]).concat(w).concat(D):A=D,A.toString(u)},parse:function(b){var A,D=u.parse(b),w=D.words;return w[0]==1398893684&&w[1]==1701076831&&(A=o.create(w.slice(2,4)),w.splice(0,4),D.sigBytes-=16),v.create({ciphertext:D,salt:A})}},L=n.SerializableCipher=i.extend({cfg:i.extend({format:R}),encrypt:function(b,A,D,w){w=this.cfg.extend(w);var H=b.createEncryptor(D,w),O=H.finalize(A),P=H.cfg;return v.create({ciphertext:O,key:D,iv:P.iv,algorithm:b,mode:P.mode,padding:P.padding,blockSize:b.blockSize,formatter:w.format})},decrypt:function(b,A,D,w){w=this.cfg.extend(w),A=this._parse(A,w.format);var H=b.createDecryptor(D,w).finalize(A.ciphertext);return H},_parse:function(b,A){return typeof b=="string"?A.parse(b,this):b}}),N=t.kdf={},k=N.OpenSSL={execute:function(b,A,D,w,H){if(w||(w=o.random(64/8)),H)var O=h.create({keySize:A+D,hasher:H}).compute(b,w);else var O=h.create({keySize:A+D}).compute(b,w);var P=o.create(O.words.slice(A),D*4);return O.sigBytes=A*4,v.create({key:O,iv:P,salt:w})}},T=n.PasswordBasedCipher=L.extend({cfg:L.cfg.extend({kdf:k}),encrypt:function(b,A,D,w){w=this.cfg.extend(w);var H=w.kdf.execute(D,b.keySize,b.ivSize,w.salt,w.hasher);w.iv=H.iv;var O=L.encrypt.call(this,b,A,H.key,w);return O.mixIn(H),O},decrypt:function(b,A,D,w){w=this.cfg.extend(w),A=this._parse(A,w.format);var H=w.kdf.execute(D,b.keySize,b.ivSize,A.salt,w.hasher);w.iv=H.iv;var O=L.decrypt.call(this,b,A,H.key,w);return O}})})()})});var Jr=z((nt,Wr)=>{(function(r,e,t){typeof nt=="object"?Wr.exports=nt=e(X(),Pr(),Ft(),kt(),Rt()):typeof define=="function"&&define.amd?define(["./core","./enc-base64","./md5","./evpkdf","./cipher-core"],e):e(r.CryptoJS)})(nt,function(r){return(function(){var e=r,t=e.lib,n=t.BlockCipher,i=e.algo,o=[],a=[],c=[],s=[],u=[],f=[],h=[],d=[],x=[],y=[];(function(){for(var l=[],p=0;p<256;p++)p<128?l[p]=p<<1:l[p]=p<<1^283;for(var g=0,v=0,p=0;p<256;p++){var U=v^v<<1^v<<2^v<<3^v<<4;U=U>>>8^U&255^99,o[g]=U,a[U]=g;var R=l[g],L=l[R],N=l[L],k=l[U]*257^U*16843008;c[g]=k<<24|k>>>8,s[g]=k<<16|k>>>16,u[g]=k<<8|k>>>24,f[g]=k;var k=N*16843009^L*65537^R*257^g*16843008;h[U]=k<<24|k>>>8,d[U]=k<<16|k>>>16,x[U]=k<<8|k>>>24,y[U]=k,g?(g=R^l[l[l[N^R]]],v^=l[l[v]]):g=v=1}})();var I=[0,1,2,4,8,16,32,64,128,27,54],F=i.AES=n.extend({_doReset:function(){var l;if(!(this._nRounds&&this._keyPriorReset===this._key)){for(var p=this._keyPriorReset=this._key,g=p.words,v=p.sigBytes/4,U=this._nRounds=v+6,R=(U+1)*4,L=this._keySchedule=[],N=0;N<R;N++)N<v?L[N]=g[N]:(l=L[N-1],N%v?v>6&&N%v==4&&(l=o[l>>>24]<<24|o[l>>>16&255]<<16|o[l>>>8&255]<<8|o[l&255]):(l=l<<8|l>>>24,l=o[l>>>24]<<24|o[l>>>16&255]<<16|o[l>>>8&255]<<8|o[l&255],l^=I[N/v|0]<<24),L[N]=L[N-v]^l);for(var k=this._invKeySchedule=[],T=0;T<R;T++){var N=R-T;if(T%4)var l=L[N];else var l=L[N-4];T<4||N<=4?k[T]=l:k[T]=h[o[l>>>24]]^d[o[l>>>16&255]]^x[o[l>>>8&255]]^y[o[l&255]]}}},encryptBlock:function(l,p){this._doCryptBlock(l,p,this._keySchedule,c,s,u,f,o)},decryptBlock:function(l,p){var g=l[p+1];l[p+1]=l[p+3],l[p+3]=g,this._doCryptBlock(l,p,this._invKeySchedule,h,d,x,y,a);var g=l[p+1];l[p+1]=l[p+3],l[p+3]=g},_doCryptBlock:function(l,p,g,v,U,R,L,N){for(var k=this._nRounds,T=l[p]^g[0],b=l[p+1]^g[1],A=l[p+2]^g[2],D=l[p+3]^g[3],w=4,H=1;H<k;H++){var O=v[T>>>24]^U[b>>>16&255]^R[A>>>8&255]^L[D&255]^g[w++],P=v[b>>>24]^U[A>>>16&255]^R[D>>>8&255]^L[T&255]^g[w++],q=v[A>>>24]^U[D>>>16&255]^R[T>>>8&255]^L[b&255]^g[w++],_=v[D>>>24]^U[T>>>16&255]^R[b>>>8&255]^L[A&255]^g[w++];T=O,b=P,A=q,D=_}var O=(N[T>>>24]<<24|N[b>>>16&255]<<16|N[A>>>8&255]<<8|N[D&255])^g[w++],P=(N[b>>>24]<<24|N[A>>>16&255]<<16|N[D>>>8&255]<<8|N[T&255])^g[w++],q=(N[A>>>24]<<24|N[D>>>16&255]<<16|N[T>>>8&255]<<8|N[b&255])^g[w++],_=(N[D>>>24]<<24|N[T>>>16&255]<<16|N[b>>>8&255]<<8|N[A&255])^g[w++];l[p]=O,l[p+1]=P,l[p+2]=q,l[p+3]=_},keySize:256/32});e.AES=n._createHelper(F)})(),r.AES})});var Gr=z((it,Kr)=>{(function(r,e,t){typeof it=="object"?Kr.exports=it=e(X(),Rt()):typeof define=="function"&&define.amd?define(["./core","./cipher-core"],e):e(r.CryptoJS)})(it,function(r){return r.pad.NoPadding={pad:function(){},unpad:function(){}},r.pad.NoPadding})});var Qr=z((Uo,Zr)=>{var{Buffer:se}=Je(),ge=X();Ft();Hr();Jr();Gr();function ot(r){let e=se.from(r),t=[];for(let n=0;n<e.length;n++)t[n>>>2]=(t[n>>>2]||0)|e[n]<<24-n%4*8;return ge.lib.WordArray.create(t,e.length)}function Yr(r){let e=se.alloc(r.sigBytes);for(let t=0;t<e.length;t++)e[t]=r.words[t>>>2]>>>24-t%4*8&255;return e}function Xr(r){let e=[];return{update(t){return e.push(se.from(t)),this},digest(t){let n=Yr((r==="md5"?ge.MD5:ge.SHA512)(ot(se.concat(e))));return t?n.toString(t):n}}}function Ci(r,e,t){if(r!=="aes-128-cbc")throw new Error("Unsupported cipher");let n=[];return{setAutoPadding(i){if(i)throw new Error("Unsupported padding")},update(i){return n.push(se.from(i)),se.alloc(0)},final(){return Yr(ge.AES.decrypt(ge.lib.CipherParams.create({ciphertext:ot(se.concat(n))}),ot(e),{iv:ot(t),mode:ge.mode.CBC,padding:ge.pad.NoPadding}))}}}var Si=0;function Ui(r){if(globalThis.crypto&&typeof globalThis.crypto.getRandomValues=="function"){let t=new Uint8Array(r);return globalThis.crypto.getRandomValues(t),se.from(t)}let e=[];for(;e.length*64<r;)e.push(Xr("sha512").update(String(globalThis.__hongguoEntropy||Math.random())+":"+Date.now()+":"+Si++).digest());return se.concat(e).subarray(0,r)}Zr.exports={createHash:Xr,createDecipheriv:Ci,randomBytes:Ui}});var tn=z((Fo,en)=>{var{Buffer:at}=Je();en.exports=function(e){let t=at.isBuffer(e)?e:at.from(e),n=at.alloc(Math.ceil((t.length+9)/64)*64);t.copy(n),n[t.length]=128;let i=t.length*8;n.writeUInt32BE(Math.floor(i/4294967296),n.length-8),n.writeUInt32BE(i>>>0,n.length-4);let o=new Uint32Array([1937774191,1226093241,388252375,3666478592,2842636476,372324522,3817729613,2969243214]),a=new Uint32Array(68),c=(u,f)=>(u<<(f&31)|u>>>(32-f&31))>>>0;for(let u=0;u<n.length;u+=64){for(let g=0;g<16;g++)a[g]=n.readUInt32BE(u+g*4);for(let g=16;g<68;g++){let v=a[g-16]^a[g-9]^c(a[g-3],15);a[g]=v^c(v,15)^c(v,23)^c(a[g-13],7)^a[g-6]}let[f,h,d,x,y,I,F,l]=o;for(let g=0;g<64;g++){let v=c(f,12),U=c(v+y+c(g<16?2043430169:2055708042,g)>>>0,7),R=U^v,L=g<16?f^h^d:f&h|f&d|h&d,N=g<16?y^I^F:y&I|~y&F,k=L+x+R+(a[g]^a[g+4])>>>0,T=N+l+U+a[g]>>>0;x=d,d=c(h,9),h=f,f=k,l=F,F=c(I,19),I=y,y=(T^c(T,9)^c(T,17))>>>0}let p=[f,h,d,x,y,I,F,l];for(let g=0;g<8;g++)o[g]^=p[g]}let s=at.alloc(32);for(let u=0;u<8;u++)s.writeUInt32BE(o[u],u*4);return s}});var on=z((ko,nn)=>{var Fi=["auto","1080p","720p"];function rn(r="auto"){if(!Fi.includes(r))throw new Error("\u4E0B\u8F7D\u6E05\u6670\u5EA6\u65E0\u6548\uFF0C\u8BF7\u9009\u62E9\u81EA\u52A8\u30011080p \u6216 720p");return r}function ki({width:r,height:e}={},t="auto"){if(t=rn(t),t==="auto")return!0;let n=[Number(r),Number(e)];return n.every(i=>Number.isFinite(i)&&i>0)&&Math.min(...n)>=Number.parseInt(t,10)}nn.exports={normalizeDownloadQuality:rn,meetsDownloadQuality:ki}});var pt=z((Ro,mn)=>{var dn=ur(),{Buffer:S}=Je(),K=Qr(),ht=tn(),{normalizeDownloadQuality:Ri,meetsDownloadQuality:Di}=on(),an=()=>String(1e15+parseInt(K.randomBytes(6).toString("hex"),16)),pn=K.randomBytes(18).toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""),ct=Date.now();
+const appVersionCode = "74932";
+const appVersionName = "7.4.9.32";
+var xn="https://api5-normal-sinfonlineb.fqnovel.com/novel/player/multi_video_model/v1/",dt="com.phoenix.read/"+appVersionCode+" (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)",yn={ac:"wifi",channel:"update_64",aid:"8662",app_name:"novelread",version_code:appVersionCode,version_name:appVersionName,device_platform:"android",os:"android",ssmix:"a",device_type:"25053RT47C",device_brand:"Redmi",language:"zh",os_api:"36",os_version:"16",manifest_version_code:appVersionCode,resolution:"1280*2772",dpi:"520",update_version_code:appVersionCode,host_abi:"arm64-v8a",dragon_device_type:"phone",pv_player:appVersionCode,compliance_status:"0",need_personal_recommend:"1",player_so_load:"1",is_android_pad_screen:"0"};
+function fe(r,e=""){return String(r??e).trim()}function cn(r){return fe(r).replace(/\\\//g,"/").replace(/\\u0026/g,"&").replace(/&amp;/g,"&")}function Lt(r){try{return JSON.parse(String(r).replace(/(\"(?:[A-Za-z0-9_]*_id|id)\"\s*:\s*)(-?\d{16,})(?=\s*[,}\]])/g,'$1"$2"'))}catch{return null}}function Ni(r){return Object.entries(r).map(([e,t])=>{let n=i=>encodeURIComponent(String(i??"")).replace(/[!'()]/g,o=>`%${o.charCodeAt(0).toString(16).toUpperCase()}`);return`${n(e)}=${n(t)}`}).join("&")}function Ti(r){return K.createHash("md5").update(r).digest("hex").toUpperCase()}function M(r){return Number(r)>>>0}function re(r,e){let t=e&31,n=M(r);return M(n<<t|n>>>32-t)}function ne(r,e){let t=e&31,n=M(r);return M(n>>>t|n<<32-t)}function st(r,e){return[(r[0]^e[0])>>>0,(r[1]^e[1])>>>0]}function sn(r,e){let t=r[0]+e[0];return[t>>>0,r[1]+e[1]+(t>=4294967296?1:0)>>>0]}function ft(r,e){let t=r[0],n=r[1],i=e&63;if(i>=32){let o=t;t=n,n=o,i-=32}return i?[(t>>>i|n<<32-i)>>>0,(n>>>i|t<<32-i)>>>0]:[t,n]}function Dt(r,e){return[r.readUInt32LE(e),r.readUInt32LE(e+4)]}function fn(r,e,t){r.writeUInt32LE(e[0],t),r.writeUInt32LE(e[1],t+4)}function Z(r){let e=S.alloc(4);return e.writeUInt32LE(M(r)),e}function gn(r){let e=S.alloc(4);return e.writeUInt32BE(M(r)),e}function Li(r){let e=Number(r);return e<0?-e*2-1:e*2}function He(r){let e=Number(r);if(!Number.isSafeInteger(e)||e<0)throw new Error("Invalid integer");let t=[];for(;e>127;)t.push(e%128|128),e=Math.floor(e/128);return t.push(e),S.from(t)}function Hi(r,e,t="string"){if(e==null||e==="")return S.alloc(0);if(t==="bytes"||t==="string"||t==="message"){let n=t==="bytes"?S.from(e):t==="message"?e:S.from(String(e));return S.concat([He(r*8+2),He(n.length),n])}if(t==="float"){let n=S.alloc(4);return n.writeFloatLE(Number(e)),S.concat([He(r*8+5),n])}return S.concat([He(r*8),He(t==="sint"?Li(e):e)])}function Oe(r){return S.concat(r.map(([e,t,n])=>Hi(e,t,n)))}function Ce(r,e){let t=M(r);for(let n=0;n<e.length;n+=1)(n&1)===0?t=M(t>>>4^t^t<<6^e[n]):t=M(~(t>>>7^t^(e[n]|t<<12)));return t}function Nt(r){let e=539100192;for(let t=0;t<12;t+=1){let n=(t&1)===0?e>>>3^e:e>>>5^e;e=(t&1)===0?r[t]^e<<7:r[t]|e<<11,(t&1)!==0&&(e=~e),e=M(e^n)}return M((e|4)^16777216)}var Oi=[2813263392,1900671446,1206176263,3920990055,2478384350,3323252981,951050479,2998644083,3796124867,2637884571,3749394404,3635506496,4172034488,1991878923,836252654,2503986788,892704164,1175044411,915558408,2355956005,1576386935,486274347,2320476144,290235230,2173958532,2054850355,829076693,1008783305,2799191123,974671884,2039399546,2544331560,1724186518,1366385731,231930939,3043585447,3152755397,1548997124,3542485198,1920580076,4095250127,4158100443,858571921,2876681749,2615928615,413143940,1542060199,1603315540,968254400,912735363,2090005780,2642253015,3806910890,1602133673,2059224401,1453196762,1084380722,1039509925,3132325248,1161987804,1063079544,64468829,2986232567,2779457187],Pi=S.from("0f0704000908030a060b050d0e010c020f05080c0009020103070e060b0a0d04060500070c000a04080f010b0d09020e060b02050403080101070a000d0c090e0d070e0f0b0208030c0509010004060a0d0902060f0b0a040807000c0503010e0c090f07060f030e020d0405010b0a000c050a090e0802040407030f01060b000b0f0408020a0700090d06010e03050c0b060a0508020c03070f0e090d0001040906080f050800040a0b030d01020c0e090d0c0604070a03030f00080105020e01000d0f090a0b0e0402080703060c0501080a0c0f0905060b000304020e070d04080f000c0f0e0d0a01060207090503040205080d0b0a0606000e0f070c09030a08040f000b01060d0c0709030e05020a070b050f00020e0108030d0c0609040d070f08050f06040b0a0e0c090002030d0c020704010b0e0e08060f09050003","hex");function ut(r,e,t,n,i,o,a,c){let s;return r===0?s=t&n|~t&i:r===1?s=t&i|n&~i:r===2?s=t^n^i:s=n^(t|~i),M(t+re(M(e+s+o+c),a))}function Mi(r,e,t,n){let i=Oi.map(I=>ne(I,n)),o=[ne(2044785403,e),ne(3367314800,e),ne(3955423437,e),ne(2081443219,e)],a=e+6&255,c=[ne(431900774,a),ne(3898181300,a),ne(3785044590,a),ne(1909577684,a)],s=[];for(let I=0;I<16;I+=1)s.push(r.readUInt32LE(I*4));let[u,f,h,d]=o,x=(I,F,l,p)=>{for(let g=0;g<16;g+=1){let v=g&3,U=v===0?ut(I,u,f,h,d,s[t[p+g]],l[g],i[p+g]):v===1?ut(I,d,u,f,h,s[t[p+g]],l[g],i[p+g]):v===2?ut(I,h,d,u,f,s[t[p+g]],l[g],i[p+g]):ut(I,f,h,d,u,s[t[p+g]],l[g],i[p+g]);v===0?u=U:v===1?d=U:v===2?h=U:f=U}};x(0,t,[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22],0),x(1,t,[5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20],16),x(2,t,[4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23],32),x(3,t,[6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21],48);let y=S.alloc(16);return y.writeUInt32LE(M(o[0]+u^c[0]),0),y.writeUInt32LE(M(o[1]+f^c[1]),4),y.writeUInt32LE(M(o[2]+h^c[2]),8),y.writeUInt32LE(M(o[3]+d^c[3]),12),S.concat([y,Z(Nt(y))])}function zi(r,e,t,n,i){let o=(r&13)*86,a=(o>>>15&255)+(o>>>8&255),c=[2306929307,3948190847,2961647323,3557602790,3908393444][a],s=c+i+1&255,u=M(c+i),f=u+5&7,h=[132,150,119,157,212,21,11,248],d=S.from(h.map(y=>(y|y<<8)>>f&255)),x=S.concat([e,t,n,d,S.from("a0010000","hex")]);return Mi(x,u,Pi.subarray(a<<6,a+1<<6),s)}function qi(r,e){let t=S.alloc(Math.min(r.length,e.length));for(let n=0;n<t.length;n+=1)t[n]=r[n]^e[n];return t}function ji(r,e,t,n){let i=Ce(Ce(Ce(539167016,r),e),t),o=i&15,a=o*171>>9,c=o-a*3;if(c===2)return zi(i,r,e,t,n);if(c!==0)return S.concat([r.subarray(0,16),e,Z(Nt(S.concat([r,e])))]);let u=[3299313024,3015769401,3314308742,3383376807,4121406962,2520526545][a],f=u+n+1&255,h=M(u+n),x=[3954593711,128638146,3476129727,3759225087,1829502207,1513137086,3021657656,873991864,4063488879,2980414668,3435335111,1204935505,3579204574,1890078625,1464286226,4151247496,738688778,3658336976,4223168364,4257533696,1753874957,3866543782,2362848139,440175886,3437801579,1792077067,2689738519,3698437251,579197809,3585400230,1936688720,1700802668,1635574438,3827515774,172024131,1414414386,2296380202,1902910176,1279687304,95566771,3788552294,3131301048,2922607827,3275233872,386070363,4268598120,4038381384,1309670328,1923797261,650459709,4072464630,3025499521,1243971549,2352054946,2869640070,1029569300,1326462516,3548074711,1146027798,3943314385,1822977902,2640807,137919738,1605596550].map(k=>ne(k,f)),y=h+2&7,I=[250,69,97,215],F=S.from(I.map(k=>(k|k<<8)>>y&255)),l=S.concat([r,e,t,F,S.from("00000000000001a0","hex")]),p=[];for(let k=0;k<l.length;k+=4)p.push(l.readUInt32BE(k));let g=p[0];for(let k=0;k<112;k+=1){let T=p[k+1],b=p[k+14],A=re(T,14)^re(T,25)^T>>>3,D=re(b,13)^re(b,15)^b>>>10;p.push(M(g+p[k+9]+A+D)),g=T}let v=[2059030472,1729520903,1677982208,873419055,984304912,3005047866,2874125293,2152413264].map(k=>ne(k,h&31)),U=[[101,5,7,6,3,2,1,0,5,4,3],[96,0,6,7,5,3,2,1,5,4,4],[96,7,6,2,1,4,0,5,4,3,5],[99,3,6,2,4,5,1,0,0,7,6],[96,0,5,6,7,3,1,2,5,4,4],[100,2,0,3,5,4,6,7,2,1,5]][a],R=v.slice();for(let k=0;k<U[0];k+=1){let T=u+k,b=p[T&127],A=(R[U[3]]^R[U[4]])&R[U[1]]^R[U[3]],D=re(R[U[1]],26)^re(R[U[1]],21)^re(R[U[1]],7),w=M(b+A+D+x[T&63]+R[U[5]]),H=re(R[U[2]],30)^re(R[U[2]],19)^re(R[U[2]],10),O=R[U[2]]&R[U[6]]|(R[U[2]]|R[U[6]])&R[U[7]],P=M(H+O),q=R[U[9]];R.unshift(R.pop()),R[U[10]]=M(P+w),R[U[8]]=M(q+w)}let L=S.alloc(32);for(let k=0;k<8;k+=1)L.writeUInt32BE(M(R[k]+v[k]),k*4);return qi(L.subarray(0,16),L.subarray(16)).copy(L,0),S.concat([L.subarray(0,16),Z(Nt(L.subarray(0,16)))])}function Vi(r){let e=0;for(let t=0;t<8;t+=1)e=e<<1|r>>t&1;return e}function $i(r,e){let t=Array.from({length:256},(o,a)=>a),n=0;for(let o=0;o<256;o+=1)n=n+t[o]+e[o%e.length]&255,t[o]=t[n];let i=0;return n=0,S.from(r.map(o=>{i+=1;let a=t[i];n+=a;let c=t[n&255];return t[i]=c,o^t[c+c&255]}))}function Wi(r,e,t,n){let i=S.alloc(4);i.writeUInt32LE(67503104);let o=S.concat([K.createHash("md5").update(r).digest().subarray(0,4),e?K.createHash("md5").update(e).digest().subarray(0,4):S.alloc(4),S.alloc(4),i,gn(t)]),a=[74,64,22,n>>8&255,71,108,1,n&255],c=$i([...o],a);for(let s=0;s<c.length;s+=1){let u=c[s];u=(u>>4|u<<4)&255;let f=s+1<c.length?c[s+1]:c[0];c[s]=~(Vi((f^u)&255)^20)&255}return S.concat([S.from("8404","hex"),S.from([n&255,n>>8&255,64,1]),c]).toString("hex")}function Ji(r){return Oe([[1,1,"sint"],[2,2,"sint"],[3,"8662"],[4,r],[5,pn],[6,"!noperm!"],[7,-888888,"sint"],[8,-888888,"sint"],[9,3,"sint"],[10,-888888,"sint"],[11,"!notset!"],[12,"Asia/Shanghai,8"],[13,"zh_CN"],[14,4,"sint"],[16,0,"float"],[17,0,"float"],[18,0,"float"],[19,0,"float"],[20,0,"float"],[21,0,"float"],[22,"16"],[23,41,"sint"],[24,36,"sint"],[25,ct,"sint"],[26,ct,"sint"],[27,ct,"sint"],[28,ct,"sint"],[29,-1,"sint"],[30,"25053RT47C"],[31,"Redmi"],[32,"25053RT47C"],[33,"25053RT47C"],[34,"Xiaomi"],[35,"Redmi"],[36,"Redmi"],[38,31,"sint"]])}var Ki=S.from("+n0Ia5xZs0sEXznQOEqRmQBnpiCf9U2Ccybu3xhmgzOAAxn72f6uqqmwUsYL83klTni0NqxdGieeiNu9PGPsSRXBMB/cuFbUbM3KCUPINaPvHvSW0vwOcnuUhNHqRVpiAj/TEoE0K91+5ijypUYTATsh9mE3KSoN7Yyvv51cuyR2D3XkU4nhmI2xmmVwT1RMWKtub4sjxAcRDLrPoKSO2AU9FLLadMPX577Wf95IFj6FkKFVt3dCIsmGUC4X+WQxLJvxbRxEaOPpqJOXyzJX6+Vxaq3AzMfF/WAdoi1Hp+JRaV56zgpBtpWP97mH4DoGEIq1+FvV8LyS/3wvwugbQOwb2r26mJEMsiuDQTRn+wrYdrVGBVlhI3WQhyrjUBVMrLF5667llUcEaPCGPVGLD8qO5LlO8hKCvA7V9+8oJc9bXelqVQLhM76T5/WtnT45JKji+hdX0HoNCDDWuKON/QeaxB5uImSX0h2wv0VmP2zd2yeApxHcpsVS+MC2yFwAc2B7oBkTqsk1SEvTpM2fmfMQREBUfin0Bh+iq6EvPPavhWI2IX9e3yAas7Tm/3KEj2UmlFp36kN4x0rMLBRrxuh0U/zUHM4xcAMYjJY4MonxOl/X+alpt2M3WMI7w3HLnpIBigtNiJu7T21v4P6lSd5WFgntnMEt7oF92XzRLkJbTcGmXepE/UVOG6E/0YnhfS+q26utWcuxzpooyeD2cDlK1/8w9d28VzsRjbLuALbmGlp8+d7EzS6Au7lMpZ+ECMZvQmzwJ+eLOpxR+2chdUExp8ogQyq3v9l68rX4jCwjg0+PYKAEEzcU4wHFY2ZcdIHfWL1okD3SszT0GZMyKdZJrg1L2AeerB4tC0C4crp2EHGo5FYdSP7lwkeR2ocmnR+Ia8CYviUJlzOjhRZef9xuVOn3qcjow3fQgivsAmKKkg4+sA8F8/GWeDiGNhg8JM8KtFPMYWWkx5TVFX5t73kiNRJqjlIGVXtGZFCV4gzt0xcDopuZ6xz8r9Rzafpf9ywev8jh8592gHFIqpStZPuJxmDDMrNN0uBE3V+oscdoIzTJbRJ/t+sVvqnReJOgDJKk10fjisJwqyZBmnmn2BSFj8BvVtCMEbkuPOKdzw7eA11GPs04Qw8zWtkaZWwiO/wwpojqN6K0jY5RnNZA7vn4hPSul+nKCkVnVwQvg1zVxcSCtqORmB9KrJaBbssbCQivGJVJfVTt+hYxOtq4ZvWl8f4QAQZ0zGPffCgl9s6yT4vlvIdpu4YhBwA25wtQWZsc6GJYGWHyvSdeuh3mmUI9DSq13Fsp8C1MU3tqc04/df9LoTUXVXI5INOw/e8C7Hd+5CvbkMEFnnrUUmskEw==","base64");function un(r,e){let t=S.from(r);for(let n=0;n<t.length;n+=1)t[n]^=e[n%e.length];return t}function Gi(r){return Array.from({length:4},(e,t)=>Array.from(r.subarray(t*4,t*4+4)))}function hn(r){return S.from(r.flat())}function Yi(r){for(let e=0;e<4;e+=1){let t=r[0][e]^r[1][e]^r[2][e]^r[3][e],n=r[0][e],i=o=>(o<<1^(o&128?27:0))&255;r[0][e]^=t^i(r[0][e]^r[1][e]),r[1][e]^=t^i(r[1][e]^r[2][e]),r[2][e]^=t^i(r[2][e]^r[3][e]),r[3][e]^=t^i(r[3][e]^n)}}var Tt=class{constructor(e,t){this.wordSize=t&3,this.box=Ki.subarray(this.wordSize*256,(this.wordSize+1)*256),this.con=[[1,0,2,3],[1,3,0,2],[0,1,3,2],[1,0,2,3]][this.wordSize],this.con2=[[1,0,2,3],[2,0,3,1],[0,1,3,2],[1,0,2,3]][this.wordSize],this.order=[[0,9,14,11,4,13,2,7,8,1,6,15,12,5,10,3],[0,9,14,15,4,13,2,7,8,1,6,3,12,5,10,11],[0,9,14,7,4,13,2,11,8,1,6,3,12,5,10,15],[0,9,14,11,4,13,2,7,8,1,6,15,12,5,10,3]][this.wordSize];let n=[3389152732,2185086278,3376547203,3264750175][this.wordSize],i=S.alloc(16);for(let s=0;s<4;s+=1)i.writeUInt32LE(n,s*4);let o=un(i,e),a=S.concat([o,S.alloc(32)]),c=8;for(let s=4;s<12;s+=1){let u=4*(s-1),f=a[u],h=a[u+1],d=a[u+2],x=a[u+3];if((s&3)===0){let y=(M(n>>(c&24))^this.box[h])&255;h=this.box[d],d=this.box[x],x=this.box[f],f=y}c+=2,a[u+4]=f^a[u-12],a[u+5]=h^a[u-11],a[u+6]=d^a[u-10],a[u+7]=x^a[u-9]}this.keys=Array.from({length:12},(s,u)=>Array.from(a.subarray(u*4,u*4+4)))}add(e,t){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]^=t[n][i]}addCon(e,t){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]^=t[n][this.con2[i]]}sub(e){for(let n=0;n<4;n+=1)for(let i=0;i<4;i+=1)e[n][i]=this.box[e[n][i]];let t=e.map(n=>n.slice());for(let n=0;n<4;n+=1)e[n]=t[this.con2[n]]}shift(e){let t=hn(e);for(let n=0;n<16;n+=1)e[Math.floor(n/4)][n%4]=t[this.order[n]]}shiftCon(e){let t=e.map(n=>n.slice());for(let n=0;n<4;n+=1)e[n]=this.con2.map(i=>t[n][i])}block(e){let t=Gi(e);this.addCon(t,this.keys.slice(0,4));for(let n=1;n<3;n+=1)this.sub(t),this.shift(t),n===1&&(this.shiftCon(t),Yi(t)),this.addCon(t,this.keys.slice(n*4));return this.add(t,this.keys.slice(4)),hn(t)}encrypt(e,t){let n=S.from(e),i=S.alloc(32);for(let u=0;u<31;u+=1){let f=u*8,l=n[f]>>4&2|n[f+1]&64|n[f+2]>>2&1|n[f+3]<<3&128|n[f+4]>>1&4|n[f+5]<<3&16|n[f+6]<<5&32;i[u]=l|n[f+7]>>4&8}i[31]=1;let o=[],a=S.from(t);for(let u=0;u<i.length;u+=16){let f=this.block(un(i.subarray(u,u+16),a));o.push(f),a=f}let c=S.concat(o),s=S.from(n);for(let u=0;u<31;u+=1){let f=u*8,h=c[u];s[f]&=223,s[f]|=h<<4&32,s[f+1]&=191,s[f+1]|=h&64,s[f+2]&=251,s[f+2]|=h<<2&4,s[f+3]&=239,s[f+3]|=h>>3&16,s[f+4]&=247,s[f+4]|=h+h&8,s[f+5]&=253,s[f+5]|=h>>3&2,s[f+6]&=254,s[f+6]|=h>>5&1,s[f+7]&=127,s[f+7]|=h<<4&128}return S.concat([c.subarray(-1),s])}};function Xi(r,e){let t=S.alloc(r.length);for(let a=0;a<r.length;a+=1){let c=a*4&28,s=e[c],u=e[c+1],f=((r[a]<<4|r[a]>>>4)&255)+s;f=~f^u,f=((f&255)<<3|(f&255)>>>5)&255,f=f+u&255,f=(f^s)&255,t[r.length-a-1]=~f&255}let n=t[t.length-1]^t[t.length-2],i=t[0];t[0]=~n+i&255,t[1]=(t[0]^t[t.length-1]^254)+t[1]&255,t[2]=t[2]+(n-i^(t[1]<<3|t[1]>>>5)&255^2)&255;for(let a=0;a<t.length-4;a+=1){let c=(t[a+2]<<3|t[a+2]>>>5)&255^t[a+1]^a+3;t[a+3]=~c+t[a+3]&255}t[t.length-1]^=t[t.length-2];let o=0;for(let a=0;a<t.length-1;a+=1)o+=t[a+1];return t[0]=(t[0]^t[1])+o&255,t}function Zi(r,e){let t=S.concat([r,Z(e),r]),n=ht(t),i=e>>16&255,o=(i<<11|e>>>24)^i>>5^i;return o=~o>>>0,[n,Z(o)]}function Qi(r,e,t,n){let i=e?K.createHash("md5").update(e).digest():S.alloc(16),o=ht(r.split("?")[1]),a=Z(t),c=ji(o,i,a,t),s=Oe([[1,111,"sint"],[2,10,"sint"],[3,694367,"sint"],[5,586952199,"sint"]]),u=Math.floor(Math.random()*4294967296),f=Math.floor(Math.random()*21)+100,h=Math.floor(Math.random()*2e3)+10001,d=Oe([[1,f,"sint"],[2,146331399,"sint"],[3,146331396,"sint"],[5,7,"sint"],[6,"v04.06.04.03-bugfix"],[7,h,"sint"],[12,Ji(n.device_id),"message"],[13,Oe([[1,Math.floor(Date.now()/1e3),"sint"],[2,-2,"sint"],[4,200,"sint"]]),"message"],[14,n.version_name]]),x=ht(S.concat([S.from(r.split("?")[1]),i,S.from("none")])),y=Oe([[1,S.from("f7e85ffad7d7dc3bd62ac87057cf6118","hex"),"bytes"],[2,3,"sint"],[3,u,"sint"],[4,"8662"],[5,n.device_id],[6,"1588093228"],[7,n.version_name],[8,"v04.06.04-ml-android"],[9,67503104,"sint"],[10,S.from("4001000000000000","hex"),"bytes"],[12,t,"sint"],[13,c,"bytes"],[14,o.subarray(0,6),"bytes"],[15,s,"message"],[16,pn],[17,t,"sint"],[19,x,"bytes"],[20,"none"],[21,312,"sint"],[23,d,"message"],[24,'{"cmr":16777216,"cmr2":16777216,"un_h":1879194040,"vpn":0,"kd":0,"fkd":3672518972,"pd":-1872573247,"dyn":"","do":0,"tk":true}']]),I=Math.floor(Math.random()*4294967296),[F,l]=Zi(S.from("8ebdfa3806ecc5cee79423e6029ed82540bc2218bb7eae f71cb691f7aa8aa2f5".replace(/ /g,""),"hex"),I),p=Xi(y,F);p=S.concat([S.from("4001000000000000","hex"),p]).reverse();for(let k=0;k<p.length;k+=1)p[k]^=l[~k&3];let g=(o[0]&63)<<14|402653185|(c[0]&63)<<8,v=Math.floor(Math.random()*4294967296),U=S.concat([S.from([53]),Z(v),Z(g),p,S.from([I>>16,I>>24])]),R=new Tt(S.from("f1593376766ea98d34f31b057a9d5be4","hex"),t).encrypt(U,S.from("1fe109a4125283f418de9e051a969e12","hex")),L=S.from("03000000f7e85ffad7d7dc3bd62ac87057cf6118","hex"),N=S.alloc(20);for(let k=0;k<20;k+=4)N.writeUInt32LE(M(L.readUInt32LE(k)^t),k);return S.concat([N,S.from([I&255,I>>8&255,0,1]),R]).toString("base64")}function eo(r){let e=Math.floor(Math.random()*4294967296),t=S.concat([Z(e),S.from("8662")]),n=K.createHash("md5").update(t).digest(),i=S.from(n.toString("hex"),"ascii"),o=[];for(let d=0;d<4;d+=1)o.push(Dt(i,d*8));let a=[o[0]],c=o[0],s=o[1];o.splice(0,2);for(let d=0;d<34;d+=1){let x=sn(ft(s,8),c);x=st(x,[d,0]),o.push(x),x=st(x,ft(c,61)),a.push(x),c=x,s=o.shift()}let u=S.from(`${r}-1588093228-8662`),f=S.alloc(Math.ceil((u.length+1)/16)*16,16-u.length%16);u.copy(f);let h=[];for(let d=0;d<f.length;d+=16){let x=Dt(f,d),y=Dt(f,d+8);for(let F=0;F<34;F+=1)y=st(a[F],sn(x,ft(y,8))),x=st(y,ft(x,61));let I=S.alloc(16);fn(I,x,0),fn(I,y,8),h.push(I)}return S.concat([Z(e),...h]).toString("base64")}function to(r,e,t){let n=e?K.createHash("md5").update(e).digest():S.alloc(16),i=ht(r.split("?")[1]),a=Ce(Ce(Ce(539167016,i),n),Z(t))&15;return a-(a*171>>9)*3}(function(){
 function PublicMd5Mi(r,e,t,n){let i=Oi.map(I=>ne(I,n)),o=[ne(2044785403,e),ne(3367314800,e),ne(3955423437,e),ne(2081443219,e)],a=e+6&255,c=[ne(431900774,a),ne(3898181300,a),ne(3785044590,a),ne(1909577684,a)],s=[];for(let I=0;I<16;I+=1)s.push(r.readUInt32LE(I*4));let[u,f,h,d]=o,x=(I,F,l,p)=>{for(let g=0;g<16;g+=1){let v=g&3,U=v===0?ut(I,u,f,h,d,s[t[p+g]],l[g],i[p+g]):v===1?ut(I,d,u,f,h,s[t[p+g]],l[g],i[p+g]):v===2?ut(I,h,d,u,f,s[t[p+g]],l[g],i[p+g]):ut(I,f,h,d,u,s[t[p+g]],l[g],i[p+g]);v===0?u=U:v===1?d=U:v===2?h=U:f=U}};x(0,t,[7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22],0),x(1,t,[5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20],16),x(2,t,[4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23],32),x(3,t,[6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21],48);let y=S.alloc(16);return y.writeUInt32LE(M(o[0]+u^c[0]),0),y.writeUInt32LE(M(o[1]+f^c[1]),4),y.writeUInt32LE(M(o[2]+h^c[2]),8),y.writeUInt32LE(M(o[3]+d^c[3]),12),S.concat([y,Z(Nt(y))])}
 function PublicMd5Zi(r,e,t,n,i){let o=(r&13)*86,a=(o>>>15&255)+(o>>>8&255),c=[2560851803,3874480130,3239760911,3714875250,2728712785][a],s=c+i+1&255,u=M(c+i),f=u+5&7,h=[132,150,119,157,212,21,11,248],d=S.from(h.map(y=>(y|y<<8)>>f&255)),x=S.concat([e,t,n,d,S.from("a0010000","hex")]);return PublicMd5Mi(x,u,[[8,1,12,11,9,6,0,4,13,7,3,2,10,5,14,15,8,3,6,14,11,9,15,5,0,1,10,13,7,4,2,12,13,3,11,1,14,11,4,12,6,8,5,7,2,9,15,10,13,7,15,3,12,0,6,5,5,1,4,11,2,14,9,10],[9,8,13,6,10,7,14,11,0,1,2,15,12,4,5,3,9,2,7,5,6,10,3,4,14,8,12,0,1,11,15,13,0,2,6,8,5,6,11,13,7,9,4,1,15,10,3,12,0,1,3,2,13,14,7,4,4,8,11,6,15,5,10,12],[10,11,7,14,9,12,2,13,3,6,15,5,0,8,1,4,10,15,12,1,14,9,4,8,2,11,0,3,6,13,5,7,3,15,14,11,1,14,13,7,12,10,8,6,5,9,4,0,3,6,4,15,7,2,12,8,8,11,13,14,5,1,9,0],[7,5,11,12,6,1,15,14,13,8,4,3,9,0,10,2,7,4,1,10,12,6,2,0,15,5,9,13,8,14,3,11,13,4,12,5,10,12,14,11,1,7,0,8,3,6,2,9,13,8,2,4,11,15,1,0,0,5,14,12,3,10,6,9],[5,8,3,6,4,2,0,12,10,7,15,9,13,11,1,14,5,15,2,1,6,4,14,11,0,8,13,10,7,12,9,3,10,15,6,8,1,6,12,3,2,5,11,7,9,4,14,13,10,7,14,15,3,0,2,11,11,8,12,6,9,1,4,13]][a],s)}
 function PublicSha(r,e,t,n,selector){let a=Math.floor(selector/3);let u=[3997655695,4272070413,3565944766,3294847055,2638911426,3879464831][a],f=u+n+1&255,h=M(u+n),x=[3954593711,128638146,3476129727,3759225087,1829502207,1513137086,3021657656,873991864,4063488879,2980414668,3435335111,1204935505,3579204574,1890078625,1464286226,4151247496,738688778,3658336976,4223168364,4257533696,1753874957,3866543782,2362848139,440175886,3437801579,1792077067,2689738519,3698437251,579197809,3585400230,1936688720,1700802668,1635574438,3827515774,172024131,1414414386,2296380202,1902910176,1279687304,95566771,3788552294,3131301048,2922607827,3275233872,386070363,4268598120,4038381384,1309670328,1923797261,650459709,4072464630,3025499521,1243971549,2352054946,2869640070,1029569300,1326462516,3548074711,1146027798,3943314385,1822977902,2640807,137919738,1605596550].map(k=>ne(k,f)),y=h+2&7,I=[250,69,97,215],F=S.from(I.map(k=>(k|k<<8)>>y&255)),l=S.concat([r,e,t,F,S.from("00000000000001a0","hex")]),p=[];for(let k=0;k<l.length;k+=4)p.push(l.readUInt32BE(k));let g=p[0];for(let k=0;k<112;k+=1){let T=p[k+1],b=p[k+14],A=re(T,14)^re(T,25)^T>>>3,D=re(b,13)^re(b,15)^b>>>10;p.push(M(g+p[k+9]+A+D)),g=T}let v=[2059030472,1729520903,1677982208,873419055,984304912,3005047866,2874125293,2152413264].map(k=>ne(k,h&31)),U=[[101,5,7,6,3,2,1,0,5,4,3],[96,0,6,7,5,3,2,1,5,4,4],[96,7,6,2,1,4,0,5,4,3,5],[99,3,6,2,4,5,1,0,0,7,6],[96,0,5,6,7,3,1,2,5,4,4],[100,2,0,3,5,4,6,7,2,1,5]][a],R=v.slice();U=[[100,4,0,2,5,6,1,3,0,7,7],[96,0,5,7,2,1,3,6,5,4,2],[94,3,7,0,1,2,5,6,5,4,3],[97,2,6,1,5,3,4,7,1,0,4],[96,1,3,4,0,6,2,5,0,7,7],[99,1,6,0,3,5,2,7,5,4,6]][a];for(let k=0;k<U[0];k+=1){let T=u+k,b=p[T&127],A=(R[U[3]]^R[U[4]])&R[U[1]]^R[U[3]],D=re(R[U[1]],26)^re(R[U[1]],21)^re(R[U[1]],7),w=M(b+A+D+x[T&63]+R[U[5]]),H=re(R[U[2]],30)^re(R[U[2]],19)^re(R[U[2]],10),O=R[U[2]]&R[U[6]]|(R[U[2]]|R[U[6]])&R[U[7]],P=M(H+O),q=R[U[9]];R.unshift(R.pop()),R[U[10]]=M(P+w),R[U[8]]=M(q+w)}let L=S.alloc(32);for(let k=0;k<8;k+=1)L.writeUInt32BE(M(R[k]+v[k]),k*4);return qi(L.subarray(0,16),L.subarray(16)).copy(L,0),S.concat([L.subarray(0,16),Z(Nt(L.subarray(0,16)))])}
@@ -965,7 +412,36 @@ function components(input){
  return result;
 }
 function PublicProfileHelios(r,publicId){let e=Math.floor(Math.random()*4294967296),t=S.concat([Z(e),S.from("8662")]),n=K.createHash("md5").update(t).digest(),i=S.from(n.toString("hex"),"ascii"),o=[];for(let d=0;d<4;d+=1)o.push(Dt(i,d*8));let a=[o[0]],c=o[0],s=o[1];o.splice(0,2);for(let d=0;d<34;d+=1){let x=sn(ft(s,8),c);x=st(x,[d,0]),o.push(x),x=st(x,ft(c,61)),a.push(x),c=x,s=o.shift()}let u=S.from(`${r}-${publicId.toString("ascii")}-8662`),f=S.alloc(Math.ceil((u.length+1)/16)*16,16-u.length%16);u.copy(f);let h=[];for(let d=0;d<f.length;d+=16){let x=Dt(f,d),y=Dt(f,d+8);for(let F=0;F<34;F+=1)y=st(a[F],sn(x,ft(y,8))),x=st(y,ft(x,61));let I=S.alloc(16);fn(I,x,0),fn(I,y,8),h.push(I)}return S.concat([Z(e),...h]).toString("base64")}
-function PublicProfileGorgon(r,e,t,n){let i=S.alloc(4);i.writeUInt32LE(67764992);let o=S.concat([K.createHash("md5").update(r).digest().subarray(0,4),e?K.createHash("md5").update(e).digest().subarray(0,4):S.alloc(4),S.alloc(4),i,gn(t)]),a=[74,64,22,n>>8&255,71,108,1,n&255],c=$i([...o],a);for(let s=0;s<c.length;s+=1){let u=c[s];u=(u>>4|u<<4)&255;let f=s+1<c.length?c[s+1]:c[0];c[s]=~(Vi((f^u)&255)^20)&255}return S.concat([S.from("8404","hex"),S.from([n&255,n>>8&255,64,1]),c]).toString("hex")}
+function profileFloat(field,value){const b=S.alloc(4);b.writeFloatLE(value,0);return S.concat([profileVarint(field*8+5),b]);}
+function profileEmpty(field){return S.concat([profileVarint(field*8+2),S.from([0])]);}
+function pickU32(hash,index,mod){return hash.readUInt32LE(index*4)%mod;}
+function buildMedusaDeviceBlock(deviceId,launchMillis,query,nowMillis){
+ const q=new dn('https://x?'+query,true).query||{};
+ const model=String(q.device_type||'');
+ if(!model)return null;
+ const appVer=String(q.version_name||'!notset!'),brand=String(q.device_brand||'!notset!'),osVer=String(q.os_version||'!notset!');
+ const h=K.createHash('sha256').update('medusa-device\x00'+deviceId).digest();
+ const storage=[106.83,108.57,229.36,233.91,487.62][pickU32(h,0,5)]+pickU32(h,1,400)/1000;
+ const memory=[5.37,7.42,11.18,15.07][pickU32(h,2,4)]+pickU32(h,3,90)/1000;
+ const day=86400000,installMs=1795440816000-day-pickU32(h,4,20*day);
+ const storageFree=storage*(0.25+pickU32(h,5,500)/1000),memFree=0.35+pickU32(h,6,900)/1000;
+ const notSet='!notset!',noPerm='!noperm!',noPermInt=-888888;
+ return{
+  appVer,
+  bytes:S.concat([
+   profileInteger(1,1),profileBytes(3,'8662'),profileBytes(4,deviceId),profileBytes(5,notSet),profileBytes(6,noPerm),
+   profileInteger(7,noPermInt),profileInteger(8,noPermInt),profileInteger(9,2),profileInteger(10,noPermInt),
+   profileBytes(11,notSet),profileBytes(12,'Asia/Shanghai,8'),profileBytes(13,'zh_CN'),profileInteger(14,8),
+   profileFloat(16,storage),profileFloat(17,storageFree),profileFloat(18,memory),profileFloat(19,memFree),
+   profileFloat(20,storage*2),profileFloat(21,storageFree*2),profileBytes(22,osVer||notSet),
+   profileInteger(23,60),profileInteger(24,10),profileInteger(25,installMs),profileInteger(26,launchMillis+540),
+   profileInteger(27,installMs),profileInteger(28,nowMillis),profileInteger(29,1),
+   profileBytes(30,model),profileBytes(31,brand),profileBytes(32,notSet),profileBytes(33,notSet),
+   profileBytes(34,notSet),profileBytes(35,brand),profileBytes(36,notSet),profileInteger(38,3),profileInteger(40,launchMillis)
+  ])
+ };
+}
+function PublicProfileGorgon(r,e,t,n,flags=[64,1]){const f0=flags[0]&255,f1=flags[1]&255;let i=S.alloc(4);i.writeUInt32LE(67764992);let o=S.concat([K.createHash("md5").update(r).digest().subarray(0,4),e?K.createHash("md5").update(e).digest().subarray(0,4):S.alloc(4),S.alloc(4),i,gn(t)]),a=[74,f0,22,n>>8&255,71,108,f1,n&255],c=$i([...o],a);for(let s=0;s<c.length;s+=1){let u=c[s];u=(u>>4|u<<4)&255;let f=s+1<c.length?c[s+1]:c[0];c[s]=~(Vi((f^u)&255)^20)&255}return S.concat([S.from("8404","hex"),S.from([n&255,n>>8&255,f0,f1]),c]).toString("hex")}
 function encodeWordVarint(value){let high=value[0],low=value[1],out=[];while(high||low>127){out.push((low&127)|128);low=(low>>>7|high<<25)>>>0;high>>>=7;}out.push(low);return S.from(out);}
 function profileVarint(value){return encodeWordVarint(word64(value));}
 function profileInteger(field,value){const text=String(value),negative=text[0]==='-',n=word64(negative?text.slice(1):text);let high=(n[0]<<1|n[1]>>>31)>>>0,low=(n[1]<<1)>>>0;if(negative&&(n[0]||n[1])){if(!low)high=(high-1)>>>0;low=(low-1)>>>0;}return S.concat([profileVarint(field*8),encodeWordVarint([high,low])]);}
@@ -985,35 +461,216 @@ function createLocalSigningProfile(encoded,sdkVersion){return createSigningProfi
 function createSigningProfile(configuration,sdkVersion){
  if(sdkVersion!=='v04.10.03-ml-android')throw Error('LOCAL_PROFILE_UNSUPPORTED');
  if(!configuration||!configuration.id||configuration.id.length<1||configuration.id.length>128||configuration.material?.length!==32)throw Error('SIGNING_CONFIGURATION_INVALID');
- let sequence=0;
+ let sequence=20+Math.floor(Math.random()*100);
+ const launchAnchorMs=Date.now(),procPid=3000+Math.floor(Math.random()*25000),procPpid=500+Math.floor(Math.random()*700);
  function produce(input){
   const{url,epoch,device,randoms}=input,query=url.slice(url.indexOf('?')+1),body=input.bodyBase64==null?null:S.from(input.bodyBase64,'base64'),bodyHash=body===null?S.alloc(16):K.createHash('md5').update(body).digest();
   const counter=input.counter==null?++sequence:input.counter;if(!Number.isSafeInteger(counter)||counter<1||counter>2147483647)throw Error('LOCAL_PROFILE_STATE');
   const did=String(device.device_id||'');if(!/^[1-9][0-9]{9,23}$/.test(did))throw Error('LOCAL_PROFILE_DEVICE');
-  const digest=components({queryHex:S.from(query).toString('hex'),bodyHex:bodyHash.toString('hex'),epoch}),state=S.concat([profileInteger(1,counter),profileInteger(2,694367),profileInteger(3,694367),profileInteger(5,694367)]);
-  const proto=S.concat([profileBytes(1,S.from('2d4b4fca49750d433fb5ae2c226dcc56','hex')),profileInteger(2,5),profileInteger(3,randoms[0]),profileBytes(4,'8662'),profileBytes(5,did),profileBytes(6,configuration.id),profileBytes(8,sdkVersion),profileInteger(9,67764992),profileBytes(10,S.alloc(8)),profileInteger(12,epoch),profileBytes(13,S.from(digest.mixedDigestHex,'hex')),profileBytes(14,S.from(digest.queryHashHex,'hex').subarray(0,6)),profileBytes(15,state),profileInteger(17,epoch)]);
-  return{proto,body,query,signature:packet({protoHex:proto.toString('hex'),materialHex:configuration.material.toString('hex'),randoms,queryHex:S.from(query).toString('hex'),bodyHashHex:bodyHash.toString('hex'),epoch})};
+  const digest=components({queryHex:S.from(query).toString('hex'),bodyHex:bodyHash.toString('hex'),epoch});
+  const nowMs=epoch*1000+(randoms[0]%1000),devBlock=buildMedusaDeviceBlock(did,launchAnchorMs,query,nowMs);
+  const state=devBlock?S.concat([profileInteger(1,counter),profileInteger(2,5),profileInteger(3,694367),profileInteger(5,694367)]):S.concat([profileInteger(1,counter),profileInteger(2,694367),profileInteger(3,694367),profileInteger(5,694367)]);
+  const flags=devBlock?S.alloc(8):S.from([8,0,0,0,0,0,0,0]);
+  const protoParts=[profileBytes(1,S.from('2d4b4fca49750d433fb5ae2c226dcc56','hex')),profileInteger(2,5),profileInteger(3,randoms[0]),profileBytes(4,'8662'),profileBytes(5,did),profileBytes(6,configuration.id)];
+  if(devBlock&&devBlock.appVer&&devBlock.appVer!=='!notset!')protoParts.push(profileBytes(7,devBlock.appVer));
+  protoParts.push(profileBytes(8,sdkVersion),profileInteger(9,67764992),profileBytes(10,flags),profileInteger(12,epoch),profileBytes(13,S.from(digest.mixedDigestHex,'hex')),profileBytes(14,S.from(digest.queryHashHex,'hex').subarray(0,6)),profileBytes(15,state),profileInteger(17,epoch));
+  if(devBlock){
+   const uptime=Math.max(1,epoch-Math.floor(launchAnchorMs/1000));
+   const env23=S.concat([profileInteger(1,uptime),profileBytes(6,'v04.10.03.04-bugfix'),profileInteger(7,procPid),profileBytes(8,'xiaomi_8662_64'),profileBytes(12,devBlock.bytes),profileEmpty(13),profileBytes(14,devBlock.appVer),profileInteger(15,procPpid),profileInteger(18,epoch+766353820),profileInteger(19,epoch+16),profileInteger(20,epoch-1072050540)]);
+   const env24=JSON.stringify({cmr:16777216,cmr2:16777216,un_h:2398682137,vpn:0,sts:27,kd:0,fkd:1963693275,pd:1442983616,lp:'2|520830913092|521433182354|2078052786776|1081701896',fl:'0|0|2523408538|2586339478|997724116|0|0|0|0|606600138',dyn:'',do:0,tk:true});
+   protoParts.push(profileBytes(20,'none'),profileInteger(21,369),profileBytes(23,env23),profileBytes(24,env24));
+  }
+  const proto=S.concat(protoParts);
+  return{proto,body,query,flags,signature:packet({protoHex:proto.toString('hex'),materialHex:configuration.material.toString('hex'),randoms,queryHex:S.from(query).toString('hex'),bodyHashHex:bodyHash.toString('hex'),epoch})};
  }
- return{produce,sign(input){const randoms=Array.from({length:3},()=>K.randomBytes(4).readUInt32LE(0)&2147483647),p=produce({...input,randoms});return{'x-gorgon':PublicProfileGorgon(p.query,p.body,input.epoch,Math.floor(Math.random()*65536)),'x-khronos':String(input.epoch),'x-ladon':gn(input.epoch).toString('base64'),'x-argus':Z(input.epoch).toString('base64'),'x-helios':PublicProfileHelios(input.epoch,configuration.id),'x-medusa':p.signature};}};
+ return{produce,sign(input){const randoms=Array.from({length:3},()=>K.randomBytes(4).readUInt32LE(0)&2147483647),p=produce({...input,randoms});return{'x-gorgon':PublicProfileGorgon(p.query,p.body,input.epoch,Math.floor(Math.random()*65536),[p.flags[0],p.flags[1]]),'x-khronos':String(input.epoch),'x-ladon':gn(input.epoch).toString('base64'),'x-argus':Z(input.epoch).toString('base64'),'x-helios':PublicProfileHelios(input.epoch,configuration.id),'x-medusa':p.signature};}};
 }
 
 const builtInConfiguration={id:"__THL_HONGGUO_SIGNING_ID_BASE64__",material:"__THL_HONGGUO_SIGNING_MATERIAL_BASE64__"};
-const builtInProfile=builtInConfiguration.id.startsWith('__THL_')?null:createSigningProfile({id:S.from(builtInConfiguration.id,'base64'),material:S.from(builtInConfiguration.material,'base64')},'v04.10.03-ml-android');
+let builtInProfile=builtInConfiguration.id.startsWith('__THL_')?null:createSigningProfile({id:S.from(builtInConfiguration.id,'base64'),material:S.from(builtInConfiguration.material,'base64')},'v04.10.03-ml-android');
+function resolveBuiltInProfile(){
+ if(builtInProfile)return builtInProfile;
+ const fn=globalThis.__native_hongguo_signing_config;
+ if(typeof fn==='function'){
+  const cfg=fn();
+  if(cfg&&typeof cfg.id==='string'&&cfg.id&&!cfg.id.startsWith('__THL_')&&typeof cfg.material==='string'&&cfg.material&&!cfg.material.startsWith('__THL_')){
+   builtInProfile=createSigningProfile({id:S.from(cfg.id,'base64'),material:S.from(cfg.material,'base64')},'v04.10.03-ml-android');
+   return builtInProfile;
+  }
+ }
+ return null;
+}
 globalThis.__hongguoHasBuiltInSigning=true;
 globalThis.__hongguoUseLocalApkProfile=function(){};
 globalThis.__hongguoLocalSign=function(url,body,epoch,device){
- if(!builtInProfile)throw Object.assign(new Error('数据源未配置独立签名参数，请在应用内运行内置数据源'),{code:'SOURCE_CONFIGURATION_MISSING'});
- return builtInProfile.sign({url,bodyBase64:body==null?null:body.toString('base64'),epoch,device});
+ const profile=resolveBuiltInProfile();
+ if(!profile)throw Object.assign(new Error('数据源未配置独立签名参数，请在应用内运行内置数据源'),{code:'SOURCE_CONFIGURATION_MISSING'});
+ return profile.sign({url,bodyBase64:body==null?null:body.toString('base64'),epoch,device});
 };})();
-function Ht(r,e=xn,t={},n){let i={...yn,...n||{iid:an(),device_id:an()}},o=Math.floor(Date.now()/1e3),a=r==null?null:S.from(r),c=Date.now(),s=c,u="",f="";for(let x=0;x<32;x+=1){s=c+x;let y={...i,...t,ts:String(o),_rticket:String(s)};if(u=Ni(y),f=`${e}?${u}`,to(f,a,o)!==1)break}let h=Math.floor(Math.random()*65536),local=globalThis.__hongguoLocalSign(f,a,o,i),d={"User-Agent":dt,Accept:"application/json; charset=utf-8,application/x-protobuf","Content-Type":"application/json; charset=UTF-8","x-xs-from-web":"0","x-ss-req-ticket":String(s),"x-tt-request-tag":"t=0;n=0","sdk-version":"2","passport-sdk-version":"50561","x-vc-bdturing-sdk-version":"3.7.2.cn","x-ss-stub":Ti(a||""),...(local||{"x-gorgon":Wi(u,a,o,h),"x-khronos":String(o),"x-ladon":gn(o).toString("base64"),"x-argus":Z(o).toString("base64"),"x-helios":eo(o),"x-medusa":Qi(f,a,o,i)}),"x-tt-dt":""};return a||delete d["x-ss-stub"],{url:f,headers:d,body:a}}function ro(r){return typeof r=="string"?Lt(r)?.fallback_api||r:Array.isArray(r)?fe(r[0]):fe(r?.fallback_api)}function no(r){let e=S.from(fe(r).replace(/-/g,"+").replace(/_/g,"/"),"base64");if(e.length<3)throw new Error("spade_a too short");let t=e.length-(e[0]^e[1]^e[2])+47;if(t=Math.min(t,e.length-1),t<33)throw new Error("spade_a key length invalid");let n=S.from(e.subarray(1,1+t)),i=85,o=246;for(let c=0;c<t;c+=1){let s=n[c],u=c&1?i:o;c&1?i=s:o=s;let f=c.toString(2).split("1").length-1;n[c]=-21-f+(u^s)&255}let a=n.subarray(1,33).toString("ascii");if(!/^[0-9a-f]{32}$/i.test(a))throw new Error("App \u89C6\u9891\u5BC6\u94A5\u683C\u5F0F\u65E0\u6548");return S.from(a,"hex")}function io(r,e){let t=fe(r);if(!t)return"";let n=S.from(t,"base64");if(n.length<5)throw new Error("spade URL ciphertext too short");if(n[0]!==168||n[2]!==1||n[3]!==0)throw new Error("spade URL header format error");let i=Math.floor((n.length-4)/16)*16;if(!i)throw new Error("spade URL ciphertext has no complete block");let o=S.from("4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58","hex"),a=K.createHash("sha512").update(e).digest(),c=K.createHash("sha512").update(S.concat([a,o])).digest(),s=K.createDecipheriv("aes-128-cbc",c.subarray(0,16),c.subarray(16,32));s.setAutoPadding(!1);let u=S.concat([s.update(n.subarray(4,4+i)),s.final()]);if(u.length){let f=u[u.length-1];f>=1&&f<=16&&f<=u.length&&(u=u.subarray(0,u.length-f))}for(;u.length&&u[u.length-1]===0;)u=u.subarray(0,u.length-1);return u.toString("utf8")}function lt(r,e){let t;try{t=new dn(r)}catch{throw Object.assign(new Error("App \u7247\u6E90\u5730\u5740\u683C\u5F0F\u65E0\u6548"),{code:"INVALID_RESPONSE"})}if(t.protocol!=="https:"||t.username||t.password||t.port&&t.port!=="443"||!e.some(n=>t.hostname===n||t.hostname.endsWith(`.${n}`)))throw Object.assign(new Error("App \u7247\u6E90\u8FD4\u56DE\u4E86\u4E0D\u53D7\u652F\u6301\u7684\u670D\u52A1\u5730\u5740"),{code:"SECURITY_BLOCKED"});return t.href}async function Pe(r,e,t){let n=lt(r,["fqnovel.com","snssdk.com"]);for(let i=0;i<=3;i++){if(globalThis.__hongguoCancelled)throw Object.assign(new Error("\u5DF2\u53D6\u6D88\u53D6\u6D41"),{code:"CANCELLED"});let o=Math.min(12e3,t-Date.now());if(o<=0)throw Object.assign(new Error("App \u63A5\u53E3\u8D85\u65F6"),{code:"ETIMEDOUT"});let a=await fetch(n,{method:e.method||"GET",headers:e.headers,body:e.data?S.from(e.data).toString("utf8"):void 0,redirect:"manual",timeoutMs:o});if([301,302,303,307,308].includes(a.status)){let u=a.headers&&(typeof a.headers.get=="function"?a.headers.get("location"):a.headers.location);if(e.method==="POST"||!u)throw Object.assign(new Error("App \u63A5\u53E3\u8DF3\u8F6C\u5F02\u5E38"),{code:"SECURITY_BLOCKED"});n=lt(new dn(u,n).href,["fqnovel.com","snssdk.com"]);continue}if(a.status!==200)throw Object.assign(new Error("App \u63A5\u53E3\u8BF7\u6C42\u5931\u8D25"),{code:"HTTP_"+a.status});let c=await a.text();if(!c||!c.trim())throw Object.assign(new Error("App 接口返回空正文"),{code:"EMPTY_RESPONSE",category:"invalid_resp"});if(c.length>(/^https:\/\/reading\.snssdk\.com\/reading\/bookapi\/(search\/tab|bookmall\/(tab|cell\/change))\/v[?]/.test(n)||/^https:\/\/reading\.snssdk\.com\/novel\/player\/video_detail\/v1\/[?]/.test(n)?12:2)*1024*1024)throw Object.assign(new Error("App \u63A5\u53E3\u54CD\u5E94\u65E0\u6548"),{code:"INVALID_RESPONSE"});let s=Lt(c);if(!s||typeof s!="object")throw Object.assign(new Error("App \u63A5\u53E3\u54CD\u5E94\u65E0\u6548"),{code:"INVALID_RESPONSE"});return s}throw Object.assign(new Error("App \u63A5\u53E3\u8DF3\u8F6C\u8FC7\u591A"),{code:"SECURITY_BLOCKED"})}const appVideoModels = new Map();
+const crc32Table=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n+=1){let c=n;for(let k=0;k<8;k+=1)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);t[n]=c>>>0;}return t;})();function gzipJsonBytes(r){const src=S.from(r);let crc=0xffffffff;for(let i=0;i<src.length;i+=1)crc=crc32Table[(crc^src[i])&255]^(crc>>>8);crc=(crc^0xffffffff)>>>0;const parts=[S.from([0x1f,0x8b,0x08,0x00,0x00,0x00,0x00,0x00,0x00,0x03])];let off=0;while(off<src.length||off===0){const len=Math.min(65535,src.length-off),fin=off+len>=src.length?1:0,hdr=S.alloc(5);hdr[0]=fin;hdr.writeUInt16LE(len,1);hdr.writeUInt16LE(len^0xffff,3);parts.push(hdr);if(len>0)parts.push(src.subarray(off,off+len));off+=len;if(src.length===0)break;}const tail=S.alloc(8);tail.writeUInt32LE(crc,0);tail.writeUInt32LE(src.length>>>0,4);parts.push(tail);return S.concat(parts);}function encodeQueryPairs(pairs){return pairs.map(([k,v])=>`${encodeURIComponent(String(k))}=${encodeURIComponent(String(v??""))}`).join("&")}function Ht(r,e=xn,t={},n,options={}){let i={...yn,...n||{iid:an(),device_id:an()}},o=Math.floor(Date.now()/1e3),a=r==null?null:options.gzip?gzipJsonBytes(r):S.from(r),c=Date.now(),s=c,u="",f="";for(let x=0;x<32;x+=1){s=c+x;if(Array.isArray(options.orderedPairs)){const pairs=options.orderedPairs.map(([k,v])=>[k,k==="_rticket"?String(s):v]);u=encodeQueryPairs(pairs);}else{let y={...i,...t,ts:String(o),_rticket:String(s)};u=Ni(y);}if(f=`${e}?${u}`,to(f,a,o)!==1)break}let h=Math.floor(Math.random()*65536),local=globalThis.__hongguoLocalSign(f,a,o,i),sig=options.useLegacySign?null:local,d={"User-Agent":options.userAgent||dt,Accept:"application/json; charset=utf-8,application/x-protobuf","Content-Type":options.contentType||"application/json; charset=UTF-8",...(options.gzip?{"Content-Encoding":"gzip"}:{}),"x-xs-from-web":"0","x-ss-req-ticket":String(s),"x-tt-request-tag":"t=0;n=0","sdk-version":"2","passport-sdk-version":"50561","x-vc-bdturing-sdk-version":"3.7.2.cn","x-ss-stub":Ti(a||""),...(sig||{"x-gorgon":Wi(u,a,o,h),"x-khronos":String(o),"x-ladon":gn(o).toString("base64"),"x-argus":Z(o).toString("base64"),"x-helios":eo(o),"x-medusa":Qi(f,a,o,i)}),"x-tt-dt":""};return options.omitMedusa&&delete d["x-medusa"],a||delete d["x-ss-stub"],{url:f,headers:d,body:a}}function ro(r){return typeof r=="string"?Lt(r)?.fallback_api||r:Array.isArray(r)?fe(r[0]):fe(r?.fallback_api)}function no(r){let e=S.from(fe(r).replace(/-/g,"+").replace(/_/g,"/"),"base64");if(e.length<4)throw new Error("spade_a too short");let marker=e[0]^e[1]^e[2],prefixLen=marker-48,outLen=e.length-marker+47;if(prefixLen<1||prefixLen>e.length||outLen<2||1+outLen>e.length)throw new Error("spade_a key length invalid");let n=S.from(e.subarray(1,1+outLen)),tail=e.length-prefixLen,v2=!1;if(tail>=2&&tail<=e.length){let b16=e[tail-2],b14=e[tail-1],tag="";for(let k=0;k<prefixLen;k+=1)tag+=String.fromCharCode(b14^b16^e[tail+k]);v2=tag.startsWith("app_v2")||tag.startsWith("web_v2")}if(v2){let last=n.length-1;for(let k=0;k+1<n.length;k+=2){[n[k],n[k+1]]=[n[k+1],n[k]];if(k===last-2)break}}let i=85,o=250;for(let c=0;c<n.length;c+=1){let s=n[c],f=c.toString(2).split("1").length-1,term=(-21-f)&255;if(c&1){n[c]=(v2?(i^s)-i+term:term+(i^s))&255;i=s}else{n[c]=(v2?(o^s)-i+term:term+(o^s))&255;o=s}}let verLen=parseInt(String.fromCharCode(n[0]),16);if(!Number.isFinite(verLen)||verLen<1||verLen>=outLen)throw new Error("spade_a key length invalid");let keyLen=outLen-verLen;if(keyLen<=1)throw new Error("spade_a key length invalid");let a=n.subarray(1,keyLen).toString("ascii");if(!/^[0-9a-f]{32}$/i.test(a))throw new Error("App \u89C6\u9891\u5BC6\u94A5\u683C\u5F0F\u65E0\u6548");return S.from(a,"hex")}function io(r,e){let t=fe(r);if(!t)return"";let n=S.from(t,"base64");if(n.length<5)throw new Error("spade URL ciphertext too short");if(n[0]!==168||n[2]!==1||n[3]!==0)throw new Error("spade URL header format error");let i=Math.floor((n.length-4)/16)*16;if(!i)throw new Error("spade URL ciphertext has no complete block");let o=S.from("4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58","hex"),a=K.createHash("sha512").update(e).digest(),c=K.createHash("sha512").update(S.concat([a,o])).digest(),s=K.createDecipheriv("aes-128-cbc",c.subarray(0,16),c.subarray(16,32));s.setAutoPadding(!1);let u=S.concat([s.update(n.subarray(4,4+i)),s.final()]);if(u.length){let f=u[u.length-1];f>=1&&f<=16&&f<=u.length&&(u=u.subarray(0,u.length-f))}for(;u.length&&u[u.length-1]===0;)u=u.subarray(0,u.length-1);return u.toString("utf8")}function lt(r,e){let t;try{t=new dn(r)}catch{throw Object.assign(new Error("App \u7247\u6E90\u5730\u5740\u683C\u5F0F\u65E0\u6548"),{code:"INVALID_RESPONSE"})}if(t.protocol!=="https:"||t.username||t.password||t.port&&t.port!=="443"||!e.some(n=>t.hostname===n||t.hostname.endsWith(`.${n}`)))throw Object.assign(new Error("App \u7247\u6E90\u8FD4\u56DE\u4E86\u4E0D\u53D7\u652F\u6301\u7684\u670D\u52A1\u5730\u5740"),{code:"SECURITY_BLOCKED"});return t.href}async function Pe(r,e,t){let n=lt(r,["fqnovel.com","snssdk.com"]);for(let i=0;i<=3;i++){if(globalThis.__hongguoCancelled)throw Object.assign(new Error("\u5DF2\u53D6\u6D88\u53D6\u6D41"),{code:"CANCELLED"});let o=Math.min(12e3,t-Date.now());if(o<=0)throw Object.assign(new Error("App \u63A5\u53E3\u8D85\u65F6"),{code:"ETIMEDOUT"});let a=await fetch(n,{method:e.method||"GET",headers:e.headers,...(e.data?e.binary?{bodyBase64:S.from(e.data).toString("base64")}:{body:S.from(e.data).toString("utf8")}:{}),redirect:"manual",timeoutMs:o});if([301,302,303,307,308].includes(a.status)){let u=a.headers&&(typeof a.headers.get=="function"?a.headers.get("location"):a.headers.location);if(e.method==="POST"||!u)throw Object.assign(new Error("App \u63A5\u53E3\u8DF3\u8F6C\u5F02\u5E38"),{code:"SECURITY_BLOCKED"});n=lt(new dn(u,n).href,["fqnovel.com","snssdk.com"]);continue}if(a.status!==200)throw Object.assign(new Error("App \u63A5\u53E3\u8BF7\u6C42\u5931\u8D25"),{code:"HTTP_"+a.status});let c=await a.text();if(!c||!c.trim())throw Object.assign(new Error("App 接口返回空正文"),{code:"EMPTY_RESPONSE",category:"invalid_resp"});if(c.length>(/^https:\/\/(reading\.snssdk\.com|api5-normal(?:-[a-z0-9]+)?\.fqnovel\.com)\/reading\/bookapi\/(search\/tab|bookmall\/(tab|cell\/change))\/v[?]/.test(n)||/^https:\/\/(reading\.snssdk\.com|api5-normal(?:-[a-z0-9]+)?\.fqnovel\.com)\/novel\/player\/(?:multi_)?video_detail\/v1\/[?]/.test(n)?12:2)*1024*1024)throw Object.assign(new Error("App \u63A5\u53E3\u54CD\u5E94\u65E0\u6548"),{code:"INVALID_RESPONSE"});let s=Lt(c);if(!s||typeof s!="object")throw Object.assign(new Error("App \u63A5\u53E3\u54CD\u5E94\u65E0\u6548"),{code:"INVALID_RESPONSE"});return s}throw Object.assign(new Error("App \u63A5\u53E3\u8DF3\u8F6C\u8FC7\u591A"),{code:"SECURITY_BLOCKED"})}const appVideoModels = new Map();
+let preferredAppDetailRoute = null;
+let preferredAppDetailUntil = 0;
+const appDetailRoutes = [
+  { origin: 'https://reading.snssdk.com', batch: true },
+  { origin: 'https://reading.snssdk.com', batch: true, legacySign: true },
+  { origin: 'https://api5-normal-sinfonlineb.fqnovel.com', batch: true, legacySign: true },
+  { origin: 'https://api5-normal-sinfonlinea.fqnovel.com', batch: true, legacySign: true },
+  { origin: 'https://api5-normal.fqnovel.com', batch: true, legacySign: true },
+  { origin: 'https://reading.snssdk.com', directoryApi: true },
+  { origin: 'https://reading.snssdk.com', batch: false },
+  { origin: 'https://api5-normal-sinfonlineb.fqnovel.com', batch: false }
+];
+function normalizeDirectoryDetail(seriesId, data) {
+  const info = data?.book_info;
+  const items = Array.isArray(data?.item_data_list) ? data.item_data_list : [];
+  if (!info || typeof info !== 'object') return null;
+  const title = String(info.original_book_name || info.book_name || '').trim();
+  if (!title && !items.length) return null;
+  const videoList = items
+    .map((item, idx) => ({ vid: String(item?.item_id || item?.item_id_str || '').trim(), vid_index: idx + 1 }))
+    .filter(item => /^\d{5,}$/.test(item.vid));
+  const serialCount = Number(info.serial_count || 0);
+  const episodeCount = videoList.length || (Number.isFinite(serialCount) ? Math.max(0, Math.floor(serialCount)) : 0);
+  const upcoming = episodeCount === 0 && videoList.length === 0;
+  return {
+    series_id_str: seriesId,
+    series_title: title,
+    series_cover: cleanCoverUrl(String(info.thumb_url || info.detail_page_thumb_url || info.cover_url || info.cover || '')),
+    series_intro: String(info.book_abstract_v2 || info.abstract || '').trim(),
+    category_schema: typeof info.category_schema === 'string' ? info.category_schema : '',
+    episode_cnt: episodeCount,
+    video_list: videoList,
+    ...(upcoming ? { series_status: 1, episode_right_text: '全0集', online_subscribed: false } : {})
+  };
+}
+async function requestAppDetail(id, contentType = 0) {
+  const seriesId = String(id);
+  const device = await Ot();
+  const biz = { video_id_type: 1, source: 5, detail_page_version: 0 };
+  const body = { series_id: seriesId, biz_param: biz };
+  if (contentType > 0) body.content_type = contentType;
+  const payload = JSON.stringify(body);
+  const preferred = preferredAppDetailUntil > Date.now() ? preferredAppDetailRoute : null;
+  const routes = preferred ? [preferred, ...appDetailRoutes.filter(route => route !== preferred)] : appDetailRoutes;
+  const deadline = Date.now() + 12000;
+  let lastError;
+  let directoryFallbackError;
+  for (const route of routes) {
+    if (globalThis.__hongguoCancelled) throw Object.assign(new Error('已取消取流'), { code: 'CANCELLED' });
+    if (Date.now() >= deadline) break;
+    if (directoryFallbackError && !route.directoryApi) continue;
+    try {
+      const path = route.directoryApi
+        ? '/reading/bookapi/directory/all_items/v'
+        : route.batch
+          ? '/novel/player/multi_video_detail/v1/'
+          : '/novel/player/video_detail/v1/';
+      const query = route.directoryApi ? { book_id: seriesId, book_type: '2', need_version: 'true' } : {};
+      const signed = Ht(
+        route.directoryApi ? null : payload,
+        route.origin + path,
+        query,
+        device,
+        { useLegacySign: Boolean(route.legacySign) }
+      );
+      const response = await Pe(signed.url, {
+        method: route.directoryApi ? 'GET' : 'POST',
+        headers: { ...signed.headers, lc: '101' },
+        ...(route.directoryApi ? {} : { data: signed.body })
+      }, Math.min(deadline, Date.now() + 4500));
+      const bizCode = Number(response.code || response.Code || 0);
+      if (bizCode !== 0) {
+        if (!route.directoryApi && bizCode === 101000) {
+          throw Object.assign(new Error('官方详情接口暂不可用，请重试'), { code: 'DETAIL_DIRECTORY_FALLBACK' });
+        }
+        throw Object.assign(new Error('官方详情接口暂不可用，请重试'), { code: 'DETAIL_REJECTED' });
+      }
+      const detail = route.directoryApi
+        ? normalizeDirectoryDetail(seriesId, response.data)
+        : (route.batch ? response.data?.[seriesId] : response.data)?.video_data;
+      const returnedId = detail?.series_id_str || detail?.series_id;
+      if (!detail || (returnedId && String(returnedId) !== seriesId)) {
+        throw Object.assign(new Error('官方接口未返回所选剧集'), { code: 'INVALID_RESPONSE' });
+      }
+      if (!directoryFallbackError || !route.directoryApi) {
+        preferredAppDetailRoute = route;
+        preferredAppDetailUntil = Date.now() + 5 * 60 * 1000;
+      }
+      return detail;
+    } catch (error) {
+      if (globalThis.__hongguoCancelled || error.code === 'CANCELLED') throw error;
+      if (error.code === 'DETAIL_DIRECTORY_FALLBACK') {
+        directoryFallbackError = Object.assign(new Error('官方详情接口暂不可用，请重试'), { code: 'DETAIL_REJECTED' });
+        continue;
+      }
+      lastError = error;
+      const recoverable = ['EMPTY_RESPONSE', 'RESPONSE_NOT_UTF8', 'INVALID_RESPONSE', 'HTTP_0', 'HTTP_404', 'HTTP_405', 'HTTP_408', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'ETIMEDOUT', 'DNS', 'TIMEOUT', 'CONNECTION'].includes(error.code)
+        || ['dns_error', 'network_timeout', 'conn_refused', 'invalid_resp'].includes(error.category);
+      if (!recoverable) throw error;
+      if (route === preferredAppDetailRoute) { preferredAppDetailRoute = null; preferredAppDetailUntil = 0; }
+    }
+  }
+  throw directoryFallbackError || lastError || Object.assign(new Error('官方详情接口请求超时'), { code: 'ETIMEDOUT' });
+}
 let preferredAppModelRoute = null;
 let preferredAppModelUntil = 0;
+let playbackAppDevice = null;
 const appModelRoutes = [
+  { url: 'https://api5-normal-sinfonlinea.fqnovel.com/novel/player/multi_video_model/player/v1', v5: true },
+  { url: 'https://reading.snssdk.com/novel/player/multi_video_model/player/v1', v5: true },
+  { url: 'https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v', bookApi: true, omitMedusa: true },
+  { url: 'https://api5-normal-sinfonlineb.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v', bookApi: true, omitMedusa: true },
+  { url: 'https://api5-normal-sinfonlinea.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v', bookApi: true, omitMedusa: true },
+  { url: 'https://api5-normal.fqnovel.com/reading/bookapi/video_tab/multi_video_model/v', bookApi: true, omitMedusa: true },
+  { url: 'https://reading.snssdk.com/reading/bookapi/video_tab/multi_video_model/v', bookApi: true },
   { url: xn, single: false },
-  { url: 'https://reading.snssdk.com/novel/player/multi_video_model/v1/', single: false },
   { url: 'https://reading.snssdk.com/novel/player/video_model/v1/', single: true },
   { url: 'https://api5-normal.fqnovel.com/novel/player/multi_video_model/v1/', single: false }
 ];
+const playbackV5VersionCode = '74332';
+const playbackV5VersionName = '7.4.3.32';
+function buildPlaybackV5UserAgent(device) {
+  const osVer = String(device?.os_version || yn.os_version || '16');
+  const model = String(device?.device_type || yn.device_type || '25053RT47C');
+  return `com.phoenix.read/${playbackV5VersionCode} (Linux; U; Android ${osVer}; zh_CN; ${model}; Build/BP2A.250605.031.A3; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)`;
+}
+function buildPlaybackV5Pairs(device) {
+  const dev = { ...yn, ...(device || {}) };
+  const pad = String(dev.is_android_pad_screen || '0') === '1';
+  const kind = pad ? 'pad' : 'phone';
+  const padFlag = pad ? '1' : '0';
+  return [
+    ['device_platform', String(dev.device_platform || 'android')],
+    ['os', String(dev.os || 'android')],
+    ['ssmix', String(dev.ssmix || 'a')],
+    ['_rticket', ''],
+    ['cdid', String(dev.cdid || '')],
+    ['channel', String(dev.channel || 'update_64')],
+    ['aid', String(dev.aid || '8662')],
+    ['app_name', String(dev.app_name || 'novelread')],
+    ['version_code', playbackV5VersionCode],
+    ['version_name', playbackV5VersionName],
+    ['manifest_version_code', playbackV5VersionCode],
+    ['update_version_code', playbackV5VersionCode],
+    ['resolution', String(dev.resolution || '1280*2772')],
+    ['dpi', String(dev.dpi || '520')],
+    ['device_type', String(dev.device_type || '25053RT47C')],
+    ['device_brand', String(dev.device_brand || 'Redmi')],
+    ['language', String(dev.language || 'zh')],
+    ['os_api', String(dev.os_api || '36')],
+    ['os_version', String(dev.os_version || '16')],
+    ['ac', String(dev.ac || 'wifi')],
+    ['host_abi', String(dev.host_abi || 'arm64-v8a')],
+    ['dragon_device_type', kind],
+    ['pv_player', playbackV5VersionCode],
+    ['compliance_status', String(dev.compliance_status || '0')],
+    ['need_personal_recommend', String(dev.need_personal_recommend || '1')],
+    ['player_so_load', String(dev.player_so_load || '1')],
+    ['is_android_pad_screen', padFlag],
+    ['iid', String(dev.iid || '')],
+    ['device_id', String(dev.device_id || '')]
+  ];
+}
 function appModelExpiry(model, entry = {}) {
   const times = [entry.expire_time, model.__hongguoExpiresAt, model.url_expire].map(value => {
     const number = Number(value);
@@ -1022,34 +679,101 @@ function appModelExpiry(model, entry = {}) {
   }).filter(value => value > 0 && value <= 8640000000000000);
   return times.length ? Math.min(...times) : 0;
 }
-async function requestAppVideoModel(videoId, device, deadline) {
+async function requestAppVideoModel(videoId, contentType, device, deadline) {
+  const biz = { detail_page_version: 0, device_level: 3, disable_digg_stat: false, need_all_video_definition: true, need_mp4_align: false, use_os_player: false, use_server_dns: false, video_platform: 1024 };
+  const bizV5 = { detail_page_version: 0, device_level: 1, disable_digg_stat: false, disable_video_relate_book: false, need_all_video_definition: true, need_mp4_align: false, use_os_player: false, use_server_dns: false, video_platform: 1024 };
+  async function tryRoutes(routeList, targetDevice, perTryMs) {
+    let err;
+    let emptyCount = 0;
+    for (const route of routeList) {
+      if (globalThis.__hongguoCancelled) throw Object.assign(new Error('播放请求已取消'), { code: 'CANCELLED' });
+      if (Date.now() >= deadline) break;
+      try {
+        const query = route.v5 || !route.bookApi ? {} : {
+          video_id: videoId, video_platform: biz.video_platform,
+          need_all_video_definition: biz.need_all_video_definition, use_os_player: biz.use_os_player,
+          device_level: biz.device_level, need_mp4_align: biz.need_mp4_align
+        };
+        const body = route.v5
+          ? JSON.stringify({ biz_param: bizV5, mixed_video_id_map: { [String(contentType || 1004)]: [videoId] }, dr_scene: 'player' })
+          : route.bookApi
+            ? null
+            : JSON.stringify(route.single
+              ? { video_id: videoId, content_type: contentType, biz_param: biz }
+              : { mixed_video_id_map: { [contentType]: [videoId] }, biz_param: biz });
+        const signed = route.v5
+          ? Ht(body, route.url, {}, targetDevice, {
+              gzip: true,
+              contentType: 'application/json; charset=utf-8',
+              userAgent: buildPlaybackV5UserAgent(targetDevice),
+              orderedPairs: buildPlaybackV5Pairs(targetDevice)
+            })
+          : Ht(body, route.url, query, targetDevice, { omitMedusa: Boolean(route.omitMedusa) });
+        const response = await Pe(signed.url, {
+          method: route.bookApi ? 'GET' : 'POST',
+          headers: route.bookApi ? { ...signed.headers, lc: '101' } : signed.headers,
+          data: signed.body,
+          binary: Boolean(route.v5)
+        }, Math.min(deadline, Date.now() + perTryMs));
+        if (Number(response.Code || response.code || 0) !== 0) throw Object.assign(new Error('官方接口暂未提供本集播放信息'), { code: 'BUSINESS_REJECTED' });
+        if (!response.data || typeof response.data !== 'object') throw Object.assign(new Error('官方播放响应缺少数据'), { code: 'INVALID_RESPONSE' });
+        const entries = route.bookApi ? response.data.video_model_data : response.data;
+        const ctBucket = entries?.[String(contentType)] && typeof entries[String(contentType)] === 'object' ? entries[String(contentType)] : null;
+        const fallbackBucket = entries?.['1004'] && typeof entries['1004'] === 'object' ? entries['1004'] : null;
+        const entry = route.single ? response.data : (entries?.[videoId] ?? ctBucket?.[videoId] ?? fallbackBucket?.[videoId]);
+        const model = typeof entry?.video_model === 'string' ? Lt(entry.video_model) : entry?.video_model;
+        if (!model || typeof model !== 'object' || Array.isArray(model) || (!model.video_list && !model.fallback_api)) {
+          throw Object.assign(new Error('官方接口未返回所选分集'), { code: entry?.video_model ? 'INVALID_RESPONSE' : 'MISSING_MODEL' });
+        }
+        model.__hongguoExpiresAt = appModelExpiry(model, entry);
+        preferredAppModelRoute = route;
+        preferredAppModelUntil = Date.now() + 5 * 60 * 1000;
+        return { model };
+      } catch (error) {
+        err = error;
+        if (error?.code === 'EMPTY_RESPONSE') emptyCount += 1;
+        const recoverable = ['MISSING_MODEL', 'EMPTY_RESPONSE', 'RESPONSE_NOT_UTF8', 'INVALID_RESPONSE', 'HTTP_0', 'HTTP_404', 'HTTP_405', 'HTTP_408', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'ETIMEDOUT', 'DNS', 'TIMEOUT', 'CONNECTION'].includes(error.code)
+          || ['dns_error', 'network_timeout', 'conn_refused', 'invalid_resp'].includes(error.category);
+        if (!recoverable || globalThis.__hongguoCancelled) throw error;
+        if (route === preferredAppModelRoute) { preferredAppModelRoute = null; preferredAppModelUntil = 0; }
+      }
+    }
+    return { error: err, emptyCount };
+  }
   const preferred = preferredAppModelUntil > Date.now() ? preferredAppModelRoute : null;
   const routes = preferred ? [preferred, ...appModelRoutes.filter(route => route !== preferred)] : appModelRoutes;
-  let lastError;
-  const biz = { detail_page_version: 0, device_level: 3, disable_digg_stat: false, need_all_video_definition: true, need_mp4_align: false, use_os_player: false, use_server_dns: false, video_platform: 1024 };
-  for (const route of routes) {
-    if (globalThis.__hongguoCancelled) throw Object.assign(new Error('播放请求已取消'), { code: 'CANCELLED' });
-    if (Date.now() >= deadline) break;
-    try {
-      const body = route.single ? { video_id: videoId, content_type: 1, biz_param: biz } : { biz_param: biz, mixed_video_id_map: { 1004: [videoId] } };
-      const signed = Ht(JSON.stringify(body), route.url, {}, device);
-      const response = await Pe(signed.url, { method: 'POST', headers: signed.headers, data: signed.body }, Math.min(deadline, Date.now() + 3500));
-      if (Number(response.Code || response.code || 0) !== 0) throw Object.assign(new Error('官方接口暂未提供本集播放信息'), { code: 'BUSINESS_REJECTED' });
-      if (!response.data || typeof response.data !== 'object') throw Object.assign(new Error('官方播放响应缺少数据'), { code: 'INVALID_RESPONSE' });
-      const entry = route.single ? response.data : response.data[videoId];
-      const model = typeof entry?.video_model === 'string' ? Lt(entry.video_model) : entry?.video_model;
-      if (!model) throw Object.assign(new Error('官方接口未返回所选分集'), { code: entry?.video_model ? 'INVALID_RESPONSE' : 'MISSING_MODEL' });
-      model.__hongguoExpiresAt = appModelExpiry(model, entry);
-      preferredAppModelRoute = route;
-      preferredAppModelUntil = Date.now() + 5 * 60 * 1000;
-      return model;
-    } catch (error) {
-      lastError = error;
-      const recoverable = ['MISSING_MODEL', 'EMPTY_RESPONSE', 'RESPONSE_NOT_UTF8', 'INVALID_RESPONSE', 'HTTP_0', 'HTTP_404', 'HTTP_405', 'HTTP_408', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504', 'ETIMEDOUT', 'DNS', 'TIMEOUT', 'CONNECTION'].includes(error.code)
-        || ['dns_error', 'network_timeout', 'conn_refused'].includes(error.category);
-      if (!recoverable || globalThis.__hongguoCancelled) throw error;
-      if (route === preferredAppModelRoute) { preferredAppModelRoute = null; preferredAppModelUntil = 0; }
+  const initialDevice = playbackAppDevice || device;
+  const first = await tryRoutes(routes, initialDevice, 3500);
+  if (first.model) return first.model;
+  let lastError = first.error;
+  if (lastError?.code === 'EMPTY_RESPONSE' && first.emptyCount > 0 && !globalThis.__hongguoCancelled && Date.now() < deadline) {
+    const seenIds = new Set([String(initialDevice?.device_id || ''), String(device?.device_id || '')]);
+    const rotationRoutes = appModelRoutes.filter(route => route.v5 || (route.bookApi && route.omitMedusa));
+    for (let attempt = 0; attempt < 4 && !globalThis.__hongguoCancelled && Date.now() < deadline; attempt += 1) {
+      let candidate;
+      try {
+        candidate = await registerAppDevice(deadline);
+      } catch (_) {
+        break;
+      }
+      if (!candidate || !candidate.device_id || seenIds.has(String(candidate.device_id))) break;
+      seenIds.add(String(candidate.device_id));
+      const retry = await tryRoutes(rotationRoutes, candidate, 2500);
+      if (retry.model) {
+        if (globalThis.__hongguoAccountActive) {
+          playbackAppDevice = candidate;
+        } else {
+          playbackAppDevice = null;
+          globalThis.__hongguoCachedDevice = candidate;
+          if (typeof __native_save_device === 'function') {
+            try { __native_save_device(JSON.stringify(candidate)); } catch (_) {}
+          }
+        }
+        return retry.model;
+      }
+      if (retry.error) lastError = retry.error;
     }
+    if (playbackAppDevice) playbackAppDevice = null;
   }
   throw Object.assign(lastError || new Error('官方播放接口请求超时'), { code: lastError?.code || 'ETIMEDOUT', routesExhausted: true });
 }
@@ -1057,13 +781,14 @@ async function oo(r, e = {}) {
   const t = Ri(e.quality);
   r = String(r || '');
   if (!/^\d{1,30}$/.test(r)) throw new Error('分集编号无效');
-  const n = Math.min(Date.now() + 12000, e.deadline || Infinity);
+  const n = Math.min(Date.now() + 18000, e.deadline || Infinity);
   const device = await Ot(n);
-  const cacheKey = JSON.stringify([device.iid, device.device_id, device.cdid, r]);
+  const contentType = Number.isSafeInteger(e.contentType) && e.contentType > 0 ? e.contentType : 1;
+  const cacheKey = JSON.stringify([device.iid, device.device_id, device.cdid, r, contentType]);
   if (e.refreshModel) appVideoModels.delete(cacheKey);
   const cached = appVideoModels.get(cacheKey);
   const reusable = cached && cached.expiresAt > Date.now() + 5000;
-  const u = reusable ? cached.model : await requestAppVideoModel(r, device, n);
+  const u = reusable ? cached.model : await requestAppVideoModel(r, contentType, device, n);
   let f = [], h;
   try {
     f = ln(u, r, t);
@@ -1116,14 +841,15 @@ function ln(model, videoId, downloadQuality) {
   }).filter(value => value.codecRank < 3 && Di(value, downloadQuality)).sort((left, right) => downloadQuality === 'auto' ? right.pixels - left.pixels || left.codecRank - right.codecRank : Math.min(left.width, left.height) - Math.min(right.width, right.height) || left.codecRank - right.codecRank);
   if (!entries.length) throw new Error(downloadQuality === 'auto' ? '本集暂未提供兼容的 H.264/HEVC 片源' : '本集暂未提供满足下载清晰度的片源');
   const r = model, e = videoId, t = downloadQuality, n = entries;
-let i,o=[],a=new Set;for(let c of n)try{let s=c.item.spade_a||c.item.encrypt_info?.spade_a,u=s?no(s):null;for(let f of[c.item.main_url,c.item.backup_url,c.item.backup_url_1,c.item.backup_url_2,c.item.backup_url_3,...Array.isArray(c.item.backup_url_list)?c.item.backup_url_list:[]])if(!(typeof f!="string"||!f))try{let h=r.key_seed?io(f,S.from(r.key_seed,"base64")):/^https:\/\//i.test(cn(f))?cn(f):S.from(f,"base64").toString("utf8"),d=lt(h,["qznovelvod.com","fqnovelvod.com","douyinvod.com"]),x=u?u.toString("hex"):null,y=`${d}:${x||""}`;if(a.has(y))continue;a.add(y),o.push({url:d,contentKey:x,codec:c.codec==="bytevc1"?"hevc":c.codec||"auto",source:"app",vid:e,expiresAt:appModelExpiry(r),userAgent:dt,referer:"https://novelquickapp.com/",mediaBytes:Math.max(0,Number(c.item.size||c.item.video_meta?.size||0)),quality:c.quality,width:c.width,height:c.height})}catch(h){i=h}}catch(s){i=s}if(o.length)return o;throw i?.code==="SECURITY_BLOCKED"?i:Object.assign(new Error("\u672C\u96C6\u7247\u6E90\u5730\u5740\u6216\u5BC6\u94A5\u65E0\u6CD5\u89E3\u6790"),{code:"INVALID_RESPONSE"})}
-var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code:"73932",update_version_code:"73932",pv_player:"73932"},Ae;function ao(){let r=K.randomBytes(16);r[6]=r[6]&15|64,r[8]=r[8]&63|128;let e=r.toString("hex");return[e.slice(0,8),e.slice(8,12),e.slice(12,16),e.slice(16,20),e.slice(20)].join("-")}async function Ot(r=1/0){if(globalThis.__hongguoCachedDevice&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.iid))&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.device_id))){globalThis.__hongguoCachedDevice={...globalThis.__hongguoCachedDevice,...he,iid:fe(globalThis.__hongguoCachedDevice.iid),device_id:fe(globalThis.__hongguoCachedDevice.device_id),cdid:fe(globalThis.__hongguoCachedDevice.cdid)||ao()};return globalThis.__hongguoCachedDevice;}return Ae||(Ae=(async()=>{let e=ao(),t={aid:8662,app_name:"novelread",package:"com.phoenix.read",app_version:he.version_name,version_code:73932,update_version_code:73932,manifest_version_code:73932,sdk_version:"6.18.0",device_platform:"android",os:"Android",os_version:he.os_version,os_api:Number(he.os_api),device_model:he.device_type,device_brand:he.device_brand,device_manufacturer:"Xiaomi",density_dpi:Number(he.dpi),display_density:"mdpi",resolution:he.resolution.replace("*","x"),language:"zh",timezone:8,access:"wifi",channel:he.channel,cdid:e,openudid:K.randomBytes(8).toString("hex")},n=await Pe("https://log.snssdk.com/service/2/device_register/?aid=8662&app_name=novelread",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","User-Agent":dt},data:JSON.stringify({magic_tag:"ss_app_log",header:t,_gen_time:Date.now()})},Math.min(Date.now()+12e3,r)),i=fe(n.install_id_str),o=fe(n.device_id_str);if(!/^\d{10,24}$/.test(i)||!/^\d{10,24}$/.test(o))throw Object.assign(new Error("\u65E0\u6CD5\u521D\u59CB\u5316\u5B98\u65B9\u4F1A\u8BDD"),{code:"GUEST_REGISTRATION_FAILED"});let dev={...he,iid:i,device_id:o,cdid:e};globalThis.__hongguoCachedDevice=dev;if(typeof __native_save_device==="function"){try{__native_save_device(JSON.stringify(dev));}catch(_){}}return dev;})().catch(e=>{throw Ae=null,e})),Ae}async function co(r,e={},t=!1){t&&!globalThis.__hongguoAccountActive&&(Ae=null,delete globalThis.__hongguoCachedDevice);let deadline=Math.min(Date.now()+12e3,e.deadline||1/0),n=await Ot(deadline),i={query:r,count:0,offset:e.offset||0,tab_type:e.fallbackToGeneral?11:29,tab_name:e.fallbackToGeneral?"":"feed",search_source:1,use_correct:!1,use_lynx:!1,user_is_login:globalThis.__hongguoAccountActive?1:0,bookshelf_search_plan:4,bookstore_tab:16,is_first_enter_search:!e.offset};e.passback&&(i.passback=e.passback),e.searchId&&(i.search_id=e.searchId);let o=Ht(null,"https://reading.snssdk.com/reading/bookapi/search/tab/v",i,n),a=await Pe(o.url,{headers:{...o.headers,lc:"101"}},deadline);if(Number(a.code)!==0||!Array.isArray(a.search_tabs))throw Object.assign(new Error("\u5B98\u65B9\u641C\u7D22\u672A\u8FD4\u56DE\u6709\u6548\u7ED3\u679C"),{code:"SEARCH_REJECTED",category:"business_reject"});return a}async function so({seriesId:r,videoId:e,startMs:t=0,durationMs:n,cursor:i=""}){if(!/^\d{10,30}$/.test(String(r))||!/^\d{10,30}$/.test(String(e)))throw new Error("\u5F39\u5E55\u5206\u96C6\u7F16\u53F7\u65E0\u6548");let o={comment_source:601,server_channel:1e3,group_id:String(e),group_type:30,comment_type:20,sort:1,business_param:{book_id:String(r),start_offset_time:t,playlet_item_duration:n},count:90,cursor:String(i),aid:8662,compliance_status:0},a=await Ot(),c=Ht(JSON.stringify(o),"https://reading.snssdk.com/novel/commentapi/comment/list/"+e+"/v1/",{},a);return Pe(c.url,{method:"POST",headers:{...c.headers,lc:"101"},data:c.body},Date.now()+5e3)}mn.exports={buildAccountRequest:async function(action="profile",payload={}) {
-  const routes={profile:"/reading/user/info/v1/",favorites:"/reading/bookapi/bookshelf/video/list/v1/",history:"/reading/bookapi/read_progress/list/v1/",libraryDetails:"/reading/bookapi/multi-detail/v1/",libraryDetail:"/novel/player/video_detail/v1/",favoriteUpdate:"/reading/bookapi/bookshelf/video/update/v1/",progressGet:"/reading/bookapi/read_progress/get/v1/",progressUpdate:"/reading/bookapi/read_progress/upload/v1/",socialDetail:"/novel/player/video_detail/v1/",creatorList:"/reading/user/celebrity/list/v1/",likeUpdate:"/reading/ugc/action/set/v1/",creatorFollow:"/novel/commentapi/comment/do_action/v1/"};
+let i,o=[],a=new Set;for(let c of n)try{let s=c.item.spade_a||c.item.encrypt_info?.spade_a,u=s?no(s):null,seed=c.item.key_seed||r.key_seed;for(let f of[c.item.main_url,c.item.backup_url,c.item.backup_url_1,c.item.backup_url_2,c.item.backup_url_3,...Array.isArray(c.item.backup_url_list)?c.item.backup_url_list:[]])if(!(typeof f!="string"||!f))try{let h=seed?io(f,S.from(seed,"base64")):/^https:\/\//i.test(cn(f))?cn(f):S.from(f,"base64").toString("utf8"),d=lt(h,["qznovelvod.com","fqnovelvod.com","douyinvod.com"]),x=u?u.toString("hex"):null,y=`${d}:${x||""}`;if(a.has(y))continue;a.add(y),o.push({url:d,contentKey:x,codec:c.codec==="bytevc1"?"hevc":c.codec||"auto",source:"app",vid:e,expiresAt:appModelExpiry(r),userAgent:dt,mediaBytes:Math.max(0,Number(c.item.size||c.item.video_meta?.size||0)),quality:c.quality,width:c.width,height:c.height})}catch(h){i=h}}catch(s){i=s}if(o.length)return o;throw i?.code==="SECURITY_BLOCKED"?i:Object.assign(new Error("\u672C\u96C6\u7247\u6E90\u5730\u5740\u6216\u5BC6\u94A5\u65E0\u6CD5\u89E3\u6790"),{code:"INVALID_RESPONSE"})}
+var he=yn,Ae;function ao(){let r=K.randomBytes(16);r[6]=r[6]&15|64,r[8]=r[8]&63|128;let e=r.toString("hex");return[e.slice(0,8),e.slice(8,12),e.slice(12,16),e.slice(16,20),e.slice(20)].join("-")}async function registerAppDevice(r=1/0){let e=ao(),t={aid:8662,app_name:"novelread",package:"com.phoenix.read",app_version:he.version_name,version_code:Number(appVersionCode),update_version_code:Number(appVersionCode),manifest_version_code:Number(appVersionCode),sdk_version:"6.18.0",device_platform:"android",os:"Android",os_version:he.os_version,os_api:Number(he.os_api),device_model:he.device_type,device_brand:he.device_brand,device_manufacturer:"Xiaomi",density_dpi:Number(he.dpi),display_density:"mdpi",resolution:he.resolution.replace("*","x"),language:"zh",timezone:8,access:"wifi",channel:he.channel,cdid:e,openudid:K.randomBytes(8).toString("hex")},n=await Pe("https://log.snssdk.com/service/2/device_register/?aid=8662&app_name=novelread",{method:"POST",headers:{"Content-Type":"application/json; charset=utf-8","User-Agent":dt},data:JSON.stringify({magic_tag:"ss_app_log",header:t,_gen_time:Date.now()})},Math.min(Date.now()+12e3,r)),i=fe(n.install_id_str),o=fe(n.device_id_str);if(!/^\d{10,24}$/.test(i)||!/^\d{10,24}$/.test(o))throw Object.assign(new Error("\u65E0\u6CD5\u521D\u59CB\u5316\u5B98\u65B9\u4F1A\u8BDD"),{code:"GUEST_REGISTRATION_FAILED"});return{...he,iid:i,device_id:o,cdid:e}}async function Ot(r=1/0){if(globalThis.__hongguoCachedDevice&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.iid))&&/^\d{10,24}$/.test(fe(globalThis.__hongguoCachedDevice.device_id))){globalThis.__hongguoCachedDevice={...globalThis.__hongguoCachedDevice,...he,iid:fe(globalThis.__hongguoCachedDevice.iid),device_id:fe(globalThis.__hongguoCachedDevice.device_id),cdid:fe(globalThis.__hongguoCachedDevice.cdid)||ao()};return globalThis.__hongguoCachedDevice;}return Ae||(Ae=(async()=>{let dev=await registerAppDevice(r);globalThis.__hongguoCachedDevice=dev;if(typeof __native_save_device==="function"){try{__native_save_device(JSON.stringify(dev));}catch(_){}}return dev;})().catch(e=>{throw Ae=null,e})),Ae}async function co(r,e={},t=!1){t&&!globalThis.__hongguoAccountActive&&(Ae=null,delete globalThis.__hongguoCachedDevice);let deadline=Math.min(Date.now()+12e3,e.deadline||1/0),n=await Ot(deadline),tabType=Number(e.tabType)||(e.fallbackToGeneral?11:11),tabName=e.tabName!==undefined?String(e.tabName):"video",useCorrect=e.useCorrect!==undefined?!!e.useCorrect:!0,count=Number.isFinite(Number(e.count))?Number(e.count):10,i={query:r,count,offset:e.offset||0,tab_type:tabType,tab_name:tabName,search_source:1,use_correct:useCorrect,use_lynx:!1,user_is_login:globalThis.__hongguoAccountActive?1:0,bookshelf_search_plan:4,bookstore_tab:16,is_first_enter_search:!e.offset};e.passback&&(i.passback=e.passback),e.searchId&&(i.search_id=e.searchId);let o=Ht(null,"https://reading.snssdk.com/reading/bookapi/search/tab/v",i,n),a=await Pe(o.url,{headers:{...o.headers,lc:"101"}},deadline);if(Number(a.code)!==0||!Array.isArray(a.search_tabs))throw Object.assign(new Error("\u5B98\u65B9\u641C\u7D22\u672A\u8FD4\u56DE\u6709\u6548\u7ED3\u679C"),{code:"SEARCH_REJECTED",category:"business_reject"});return a}async function so({seriesId:r,videoId:e,startMs:t=0,durationMs:n,cursor:i=""}){if(!/^\d{10,30}$/.test(String(r))||!/^\d{10,30}$/.test(String(e)))throw new Error("\u5F39\u5E55\u5206\u96C6\u7F16\u53F7\u65E0\u6548");let o={comment_source:601,server_channel:1e3,group_id:String(e),group_type:30,comment_type:20,sort:1,business_param:{book_id:String(r),start_offset_time:t,playlet_item_duration:n},count:90,cursor:String(i),aid:8662,compliance_status:0},a=await Ot(),c=Ht(JSON.stringify(o),"https://reading.snssdk.com/novel/commentapi/comment/list/"+e+"/v1/",{},a);return Pe(c.url,{method:"POST",headers:{...c.headers,lc:"101"},data:c.body},Date.now()+5e3)}mn.exports={buildAccountRequest:async function(action="profile",payload={}) {
+  const routes={profile:"/reading/user/info/v1/",favorites:"/reading/bookapi/bookshelf/video/list/v1/",history:"/reading/bookapi/read_progress/list/v1/",libraryDetails:"/reading/bookapi/multi-detail/v1/",libraryDetail:"/novel/player/multi_video_detail/v1/",favoriteUpdate:"/reading/bookapi/bookshelf/video/update/v1/",progressGet:"/reading/bookapi/read_progress/get/v1/",progressUpdate:"/reading/bookapi/read_progress/upload/v1/",socialDetail:"/novel/player/multi_video_detail/v1/",creatorList:"/reading/user/celebrity/list/v1/",likeUpdate:"/reading/ugc/action/set/v1/",creatorFollow:"/novel/commentapi/comment/do_action/v1/",followingCreators:"/novel/commentapi/relation/list/",creatorWorks:"/novel/commentapi/user/profile/",likedVideos:"/reading/ugc/action/mget/v",creatorProfile:"/reading/user/profile/get/v",commentList:"/novel/commentapi/comment/list/",commentReplyList:"/novel/commentapi/reply/list/",subscribeList:"/reading/user/subscribe/list/v",subscribeAction:"/reading/bookapi/search/uncover_subscribe/v",subscribeDelete:"/reading/user/subscribe/delete/v"};
   if(!Object.prototype.hasOwnProperty.call(routes,action))throw new Error("不支持的账号操作");
   const identity=value=>{const id=String(value||"");if(!/^[1-9]\d{0,29}$/.test(id))throw new Error("账号剧集编号无效");return id;};
   const integer=value=>{const n=Number(value);if(!Number.isSafeInteger(n)||n<0)throw new Error("账号进度参数无效");return n;};
   const params=action==="history"?{book_types:"2",limit:"50"}:{};
   let body=null;
+  let customWireBody=null;
   if(action==="libraryDetails") {
     const ids=String(payload.ids||"").split(",");
     if(!ids.length||ids.length>50)throw new Error("账号剧集编号无效");
@@ -1143,8 +869,44 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     if(!duration||!episode||count&&episode>count)throw new Error("账号进度参数无效");
     body={books:[{book_id:identity(payload.id),item_id:identity(payload.itemId),vid_index:episode,current_play_time:position,current_total_time:duration,episode_count:count,read_timestamp_ms:integer(payload.updatedAt),book_type:2,progress_rate:String(position/duration)}],write_mode:1};
   }
-  if(action==="socialDetail"||action==="libraryDetail")body={series_id:identity(payload.id)};
+  if(action==="socialDetail"||action==="libraryDetail") {
+    const sid=identity(payload.id);
+    const bizParam={video_id_type:1,source:5,detail_page_version:0};
+    if(action==="socialDetail") {
+      const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(sid):null;
+      const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+      const isUpcoming=payload.isUpcoming===true||String(payload.isUpcoming)==="true"||String(payload.releaseStatus||"").trim()==="upcoming";
+      const ct=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:(isUpcoming?1002:0));
+      body=ct>0?{series_id:sid,content_type:ct,biz_param:bizParam}:{series_id:sid,biz_param:bizParam};
+    } else {
+      body={series_id:sid,biz_param:bizParam};
+    }
+  }
   if(action==="creatorList")Object.assign(params,{series_id:identity(payload.id),list_type:3,count:50,offset:0});
+  if(action==="followingCreators") {
+    const count=integer(payload.count===undefined?20:payload.count);
+    if(count<1||count>50)throw new Error("账号列表分页大小无效");
+    const offset=integer(payload.offset===undefined?0:payload.offset);
+    const uid=identity(payload.userId);
+    const cursor=payload.cursor!==undefined&&payload.cursor!==null&&String(payload.cursor)!==""?String(payload.cursor):(offset>0?String(offset):"");
+    body={aid:integer(he.aid),comment_source:1507,count,cursor,target_user_id:uid};
+  }
+  if(action==="creatorWorks") {
+    const count=integer(payload.count===undefined?20:payload.count);
+    if(count<1||count>50)throw new Error("账号列表分页大小无效");
+    const offset=integer(payload.offset===undefined?0:payload.offset);
+    const uid=identity(payload.userId);
+    const cursor=payload.cursor!==undefined&&payload.cursor!==null&&String(payload.cursor)!==""?String(payload.cursor):(offset>0?String(offset):"");
+    const commentSource=payload.commentSource!==undefined&&payload.commentSource!==null&&String(payload.commentSource)!==""?integer(payload.commentSource):1506;
+    const tabType=payload.tabType!==undefined&&payload.tabType!==null&&String(payload.tabType)!==""?integer(payload.tabType):23;
+    body={aid:integer(he.aid),comment_source:commentSource,tab_type:tabType,count,cursor,target_user_id:uid};
+  }
+  if(action==="likedVideos") {
+    const count=integer(payload.count===undefined?20:payload.count);
+    if(count<1||count>50)throw new Error("账号列表分页大小无效");
+    Object.assign(params,{count,offset:integer(payload.offset===undefined?0:payload.offset),object_type_list:"6,15,10",action_type:3});
+  }
+  if(action==="creatorProfile")params.user_id=identity(payload.userId);
   if(action==="likeUpdate") {
     if(!["0","1"].includes(String(payload.like)))throw new Error("点赞状态无效");
     body={object_id:identity(payload.itemId),object_type:6,action_type:String(payload.like)==="1"?3:4,action_category:1};
@@ -1154,31 +916,180 @@ var he={...yn,version_code:"73932",version_name:"7.3.9.32",manifest_version_code
     if(![2,3].includes(type)||!["0","1"].includes(String(payload.follow)))throw new Error("关注参数无效");
     body={object_id:identity(payload.userId),object_type:1,action_type:String(payload.follow)==="1"?25:26,aid:integer(he.aid),business_param:{shark_param:{}}};
   }
+  if(action==="commentList") {
+    const count=integer(payload.count===undefined?20:payload.count);
+    if(count<1||count>50)throw new Error("账号列表分页大小无效");
+    const bookId=identity(payload.bookId||payload.id);
+    const cursor=payload.cursor!==undefined&&payload.cursor!==null&&String(payload.cursor)!==""?String(payload.cursor):"";
+    const sort=integer(payload.sort===undefined?1:payload.sort);
+    body={aid:integer(he.aid),comment_source:1,server_channel:34,group_id:bookId,group_type:1,comment_type:2,sort,count,cursor,compliance_status:0,business_param:{book_id:bookId}};
+  }
+  if(action==="commentReplyList") {
+    const count=integer(payload.count===undefined?20:payload.count);
+    if(count<1||count>50)throw new Error("账号列表分页大小无效");
+    const commentId=identity(payload.commentId);
+    const bookId=payload.bookId||payload.id?identity(payload.bookId||payload.id):"";
+    const cursor=payload.cursor!==undefined&&payload.cursor!==null&&String(payload.cursor)!==""?String(payload.cursor):"";
+    const commentSource=payload.commentSource!==undefined?integer(payload.commentSource):1011;
+    const serverChannel=payload.serverChannel!==undefined?integer(payload.serverChannel):34;
+    body={aid:integer(he.aid),comment_id:commentId,comment_source:commentSource,server_channel:serverChannel,group_id:bookId,group_type:1,comment_type:2,count,cursor,compliance_status:0,business_param:{book_id:bookId,real_level:2}};
+  }
+  if(action==="subscribeList") {
+    const offset=integer(payload.offset===undefined?0:payload.offset);
+    const rawLimit=payload.limit!==undefined?payload.limit:payload.count;
+    const limit=integer(rawLimit===undefined?20:rawLimit);
+    if(limit<1||limit>50)throw new Error("账号列表分页大小无效");
+    const tabType=integer(payload.tabType===undefined?13:payload.tabType);
+    params.offset=String(offset);
+    params.limit=String(limit);
+    params.tab_type=String(tabType);
+    if(payload.isOnline!==undefined&&payload.isOnline!==null&&String(payload.isOnline)!=="") {
+      params.is_online=(payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1")?"true":"false";
+    }
+    if(payload.sessionId!==undefined&&payload.sessionId!==null&&String(payload.sessionId)!=="") {
+      params.session_id=String(payload.sessionId);
+    }
+  }
+  if(action==="subscribeAction") {
+    const id=identity(payload.id||payload.itemId);
+    const hint=typeof readHongguoSeriesHint==="function"?readHongguoSeriesHint(id):null;
+    const explicitIt=payload.itemType!==undefined&&payload.itemType!==null&&String(payload.itemType).trim()!==""?integer(payload.itemType):0;
+    const explicitCt=payload.contentType!==undefined&&payload.contentType!==null&&String(payload.contentType).trim()!==""?integer(payload.contentType):0;
+    const resolvedCt=explicitCt>0?explicitCt:(hint&&hint.contentType>0?hint.contentType:0);
+    const itemType=explicitIt>0?explicitIt:(hint&&hint.itemType>0?hint.itemType:(resolvedCt===1007?14:1));
+    const opType=(String(payload.subscribe)==="0"||String(payload.opType)==="2")?2:1;
+    body={item_type:itemType,op_type:opType};
+    customWireBody='{"item_id":'+id+',"item_type":'+itemType+',"op_type":'+opType+',"item_id_str":"'+id+'","shark_param":{"enter_from":"detail","previous_page":"detail","page_list":"ShortSeriesDetailActivity"}}';
+  }
+  if(action==="subscribeDelete") {
+    let rawIds;
+    if(Array.isArray(payload.itemIds)) {
+      rawIds=payload.itemIds;
+    } else if(typeof payload.itemIds==="string"&&payload.itemIds.trim().startsWith("[")) {
+      try {
+        const parsed=JSON.parse(payload.itemIds);
+        rawIds=Array.isArray(parsed)?parsed:[];
+      } catch(_) {
+        rawIds=[];
+      }
+    } else {
+      rawIds=String(payload.itemIds||payload.ids||payload.id||"").split(",");
+    }
+    const ids=[...new Set(rawIds.map(v=>String(v||"").trim()).filter(Boolean).map(identity))];
+    if(!ids.length||ids.length>50)throw new Error("预约删除编号无效");
+    const isOnline=payload.isOnline===true||String(payload.isOnline)==="true"||String(payload.isOnline)==="1";
+    const tabType=payload.tabType!==undefined&&payload.tabType!==null&&String(payload.tabType)!==""?integer(payload.tabType):13;
+    body={item_id:ids,all_select:false,not_del_item_id:[],is_online:isOnline,tab_type:tabType};
+    customWireBody='{"item_id":['+ids.join(',')+'],"all_select":false,"not_del_item_id":[],"is_online":'+isOnline+',"tab_type":'+tabType+'}';
+  }
   let dev;
   if(action==="profile"&&payload.device) {
     let bound;try{bound=JSON.parse(payload.device);}catch(_){throw new Error("账号设备上下文无效");}
     if(!bound||!/^\d{10,24}$/.test(String(bound.iid||""))||!/^\d{10,24}$/.test(String(bound.device_id||""))||typeof bound.cdid!=="string"||bound.cdid.length>80)throw new Error("账号设备上下文无效");
     dev={...he,iid:String(bound.iid),device_id:String(bound.device_id),cdid:bound.cdid};
   } else dev=await Ot();
-  const wireBody=body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body);
-  const signed=Ht(wireBody,"https://api5-normal-sinfonlinea.fqnovel.com"+routes[action],params,dev);
-  return {url:signed.url,method:body===null?"GET":"POST",headers:signed.headers,...(body===null?{}:{body:wireBody})};
-},resetGuestSession:function(){Ae=null;appVideoModels.clear();delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:async function(id){const dev=await Ot();const signed=Ht(JSON.stringify({series_id:String(id)}),"https://reading.snssdk.com/novel/player/video_detail/v1/",{},dev);const result=await Pe(signed.url,{method:"POST",headers:{...signed.headers,lc:"101"},data:signed.body},Date.now()+12000);if(Number(result.code||0)!==0)throw Object.assign(new Error("官方详情接口暂不可用，请重试"),{code:"DETAIL_REJECTED"});return result.data?.video_data},fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const signed=Ht(null,"https://reading.snssdk.com"+path,params,device);const result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+12000);if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){let e=[],t=new Set;let tabs=Array.isArray(r)?r:(r?[r]:[]);for(let m of tabs){for(let n of m.data||[]){let i=Array.isArray(n.video_data)?n.video_data:[];for(let o of i){let a=o.video_detail||{},c=String(a.series_id_str||o.series_id||a.series_id||"");if(!/^\d{10,30}$/.test(c)||t.has(c))continue;let s=String(a.series_title||o.title||"").trim();if(!s)continue;t.add(c);let u=Number(a.episode_cnt||o.episode_cnt||0);e.push({vod_id:c,vod_name:s,vod_pic:cleanCoverUrl(String(a.series_cover||o.cover||"")),vod_remarks:u>0?"全"+u+"集":"",vod_content:String(a.series_intro||""),vod_total:u,content_type:Number(a.content_type||o.content_type||0)})}}}return e}function pickTab(response, general) {
-  const tabs = response.search_tabs || [];
-  const type = general ? 11 : 29;
-  return tabs.find(tab => Number(tab.tab_type) === type)
-    || tabs.find(tab => general ? tab.title === '综合' : ['剧集', '短剧'].includes(tab.title))
-    || (general ? tabs.find(tab => fo(tab).length > 0) : undefined);
+  const wireBody=customWireBody!==null?customWireBody:(body===null?null:action==="progressGet"?'{"book_ids":{"2":['+identity(payload.id)+']}}':JSON.stringify(body));
+  const origin=["followingCreators","creatorWorks","likedVideos","creatorProfile","commentList","commentReplyList","subscribeList","socialDetail","subscribeAction","subscribeDelete"].includes(action)?"https://reading.snssdk.com":"https://api5-normal-sinfonlinea.fqnovel.com";
+  const path=action==="followingCreators"||action==="creatorWorks"?routes[action]+identity(payload.userId)+"/v1/":action==="commentList"?routes[action]+identity(payload.bookId||payload.id)+"/v1/":action==="commentReplyList"?routes[action]+identity(payload.commentId)+"/v1/":routes[action];
+  const signed=Ht(wireBody,origin+path,params,dev,{useLegacySign:action==="socialDetail"||action==="libraryDetail"});
+  return {url:signed.url,method:wireBody===null?"GET":"POST",headers:signed.headers,...(wireBody===null?{}:{body:wireBody})};
+},resetGuestSession:function(){Ae=null;appVideoModels.clear();preferredAppDetailRoute=null;preferredAppDetailUntil=0;preferredAppModelRoute=null;preferredAppModelUntil=0;playbackAppDevice=null;delete globalThis.__hongguoCachedDevice;},fetchAppDetailRaw:requestAppDetail,fetchAppPlayUrl:oo,fetchAppSearchRaw:co,fetchAppDanmakuRaw:so,fetchAppDiscoveryRaw:async function(path,params){if(!["/reading/bookapi/search/cue/v","/reading/bookapi/search/suggest/v","/reading/bookapi/plan/v","/reading/bookapi/bookmall/tab/v","/reading/bookapi/bookmall/cell/change/v","/reading/user/subscribe/list/v"].includes(path))throw Object.assign(new Error("不支持的官方接口"),{code:"SECURITY_BLOCKED"});const device=await Ot();const origins=["https://reading.snssdk.com","https://api5-normal-sinfonlineb.fqnovel.com","https://api5-normal-sinfonlinea.fqnovel.com","https://api5-normal.fqnovel.com"];let lastErr;let result;for(const origin of origins){if(globalThis.__hongguoCancelled)throw Object.assign(new Error("已取消取流"),{code:"CANCELLED"});try{const signed=Ht(null,origin+path,params,device);result=await Pe(signed.url,{headers:{...signed.headers,lc:"101"}},Date.now()+9000);break;}catch(err){lastErr=err;const recoverable=["EMPTY_RESPONSE","RESPONSE_NOT_UTF8","INVALID_RESPONSE","HTTP_0","HTTP_404","HTTP_405","HTTP_408","HTTP_500","HTTP_502","HTTP_503","HTTP_504","ETIMEDOUT","DNS","TIMEOUT","CONNECTION"].includes(err?.code)||["dns_error","network_timeout","conn_refused","invalid_resp"].includes(err?.category);if(!recoverable||globalThis.__hongguoCancelled)throw err;}}if(!result&&lastErr)throw lastErr;if(!result||String(result.code??result.status_code)!=="0")throw Object.assign(new Error("官方发现接口暂不可用，请重试"),{code:"DISCOVERY_REJECTED"});return result}}});var wn=z((Do,vn)=>{var{fetchAppSearchRaw:bn}=pt();function fo(r){
+  const e = [];
+  const t = new Set();
+  const tabs = Array.isArray(r) ? r : (r ? [r] : []);
+  function collectCell(n, depth) {
+    if (!n || typeof n !== 'object') return;
+    const videos = Array.isArray(n.video_data) ? n.video_data : [];
+    for (const o of videos) {
+      if (!o || typeof o !== 'object') continue;
+      const a = o.video_detail || {};
+      const c = String(a.series_id_str || o.series_id || a.series_id || '');
+      if (!/^\d{10,30}$/.test(c) || t.has(c)) continue;
+      const s = String(a.series_title || o.title || '').trim();
+      if (!s) continue;
+      const u = Number(a.episode_cnt || o.episode_cnt || 0);
+      const ct = Math.max(0, Math.floor(Number(a.content_type || o.content_type || 0)));
+      if ((ct === 1001 || ct === 1003) && u <= 0 && !o.subscribe_item) continue;
+      const upcoming = !u && !!o.subscribe_item;
+      const finalCt = ct || (upcoming ? 1002 : 0);
+      const itemType = upcoming ? (Math.max(0, Math.floor(Number(o.subscribe_item.item_type || 0))) || (finalCt === 1007 ? 14 : 1)) : (finalCt === 1007 ? 14 : 1);
+      if (finalCt > 0 && typeof rememberHongguoSeriesHint === 'function') rememberHongguoSeriesHint(c, finalCt, itemType);
+      t.add(c);
+      const subInfo = upcoming ? (String(o.subscribe_item.sub_info || '').trim() || '待上线') : '';
+      e.push({
+        vod_id: c,
+        vod_name: s,
+        vod_pic: cleanCoverUrl(String(a.series_cover || o.cover || '')),
+        vod_remarks: u > 0 ? '全' + u + '集' : subInfo,
+        vod_content: String(a.series_intro || o.video_desc || ''),
+        vod_total: u,
+        ...(upcoming ? { vod_episodes: 0, vod_release_status: 'upcoming', item_type: itemType, vod_item_type: itemType } : {}),
+        content_type: finalCt,
+        vod_content_type: finalCt
+      });
+    }
+    const subs = Array.isArray(n.subscribe_items) ? n.subscribe_items : [];
+    for (const sub of subs) {
+      if (!sub || typeof sub !== 'object') continue;
+      const c = String(sub.item_id_str || sub.item_id || '');
+      if (!/^\d{10,30}$/.test(c) || t.has(c)) continue;
+      const s = String(sub.name || '').trim();
+      if (!s) continue;
+      const schema = String(sub.detail_schema || sub.schema || '');
+      const schemaMatch = /[?&]video_content_type=(\d+)/.exec(schema);
+      const itemType = Math.max(0, Math.floor(Number(sub.item_type || 0))) || (schemaMatch && Number(schemaMatch[1]) === 1007 ? 14 : 1);
+      const ct = schemaMatch ? Math.max(0, Math.floor(Number(schemaMatch[1]))) : (itemType === 14 ? 1007 : 1002);
+      if (ct > 0 && typeof rememberHongguoSeriesHint === 'function') rememberHongguoSeriesHint(c, ct, itemType);
+      t.add(c);
+      e.push({
+        vod_id: c,
+        vod_name: s,
+        vod_pic: cleanCoverUrl(String(sub.cover || '')),
+        vod_remarks: String(sub.sub_info || '').trim() || '待上线',
+        vod_content: String(sub.item_desc || '').trim(),
+        vod_total: 0,
+        vod_episodes: 0,
+        vod_release_status: 'upcoming',
+        content_type: ct,
+        vod_content_type: ct,
+        item_type: itemType,
+        vod_item_type: itemType
+      });
+    }
+    if (depth < 2 && typeof n.lynx_data === 'string' && n.lynx_data.trim().startsWith('{')) {
+      try {
+        const ld = JSON.parse(n.lynx_data);
+        if (ld && Array.isArray(ld.cell_data)) {
+          for (const cd of ld.cell_data) collectCell(cd, depth + 1);
+        }
+      } catch (_) {}
+    }
+  }
+  for (const m of tabs) {
+    if (!m || typeof m !== 'object') continue;
+    for (const n of m.data || []) collectCell(n, 0);
+    for (const sec of m.section_data || []) {
+      for (const n of (sec && sec.cell_datas) || []) collectCell(n, 0);
+    }
+  }
+  return e;
 }
-function toPage(response, tab, offset, general) {
-  const list = fo(tab);
+function pickTab(response, preferredType) {
+  const tabs = (response && response.search_tabs) || [];
+  const type = Number(preferredType) === 11 || preferredType === true ? 11 : 29;
+  return tabs.find(tab => Number(tab.tab_type) === type)
+    || tabs.find(tab => type === 11 ? tab.title === '综合' : ['剧集', '短剧'].includes(tab.title));
+}
+function toPage(tab, offset, tabType) {
+  const list = tab ? fo(tab) : [];
   const next = Number(tab?.next_offset || 0);
   const more = tab?.has_more === true;
   if (more && (!Number.isSafeInteger(next) || next <= offset)) {
     throw Object.assign(new Error('官方搜索游标未推进，请重新搜索'), { code: 'INVALID_SEARCH_CURSOR' });
   }
   return { list, hasMore: more, cursor: {
-    offset: next, passback: String(tab?.passback || ''), searchId: String(tab?.search_id || ''), fallbackToGeneral: general
+    tabType, offset: next, passback: String(tab?.passback || ''), searchId: String(tab?.search_id || ''),
+    fallbackToGeneral: tabType === 11
   } };
 }
 async function uo(query, cursor = {}) {
@@ -1195,23 +1106,42 @@ async function uo(query, cursor = {}) {
       return await bn(query, value, renew);
     }
   }
-  const response = await request(cursor);
   const offset = Number(cursor.offset || 0);
-  const general = cursor.fallbackToGeneral === true;
-  const tab = pickTab(response, general);
-  const result = toPage(response, tab, offset, general);
-  if (general || offset || result.list.length || globalThis.__hongguoCancelled) {
+  const isContinuation = Boolean(cursor && (cursor.tabType || offset > 0 || cursor.fallbackToGeneral === true));
+  if (isContinuation) {
+    const tabType = Number(cursor.tabType) || (cursor.fallbackToGeneral === true ? 11 : 29);
+    const response = await request({ ...cursor, tabType });
+    const tab = pickTab(response, tabType) || (tabType === 11 ? (response.search_tabs || []).find(t => fo(t).length > 0) : undefined);
     if (!tab) throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
-    return result;
+    return toPage(tab, offset, Number(tab.tab_type) || tabType);
   }
-  const fallback = await request({ fallbackToGeneral: true });
-  const fallbackTab = pickTab(fallback, true);
-  const fallbackResult = toPage(fallback, fallbackTab, 0, true);
-  if (fallbackResult.list.length) return fallbackResult;
-  if (!tab) throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
-  return result;
+  const settled = await Promise.allSettled([
+    request({ tabType: 11, tabName: 'video', useCorrect: true, count: 10 }),
+    request({ tabType: 29, tabName: 'video', useCorrect: true, count: 10 })
+  ]);
+  const resp11 = settled[0].status === 'fulfilled' ? settled[0].value : null;
+  const resp29 = settled[1].status === 'fulfilled' ? settled[1].value : null;
+  if (!resp11 && !resp29) {
+    throw settled[0].status === 'rejected' ? settled[0].reason : settled[1].reason;
+  }
+  const tab11 = (resp11 && pickTab(resp11, 11)) || (resp29 && pickTab(resp29, 11));
+  const tab29 = (resp29 && pickTab(resp29, 29)) || (resp11 && pickTab(resp11, 29));
+  const page11 = tab11 ? toPage(tab11, 0, 11) : { list: [], hasMore: false, cursor: { tabType: 11, offset: 0, passback: '', searchId: '', fallbackToGeneral: true } };
+  const page29 = tab29 ? toPage(tab29, 0, 29) : { list: [], hasMore: false, cursor: { tabType: 29, offset: 0, passback: '', searchId: '', fallbackToGeneral: false } };
+  const seenIds = new Set();
+  const merged = [];
+  for (const item of [...page11.list, ...page29.list]) {
+    if (!item || !item.vod_id || seenIds.has(item.vod_id)) continue;
+    seenIds.add(item.vod_id);
+    merged.push(item);
+  }
+  if (!tab29 && !merged.length) {
+    throw Object.assign(new Error('官方搜索未返回短剧数据分类，请导出诊断报告'), { code: 'SEARCH_TAB_MISSING' });
+  }
+  const nextPage = page29.hasMore ? page29 : (page11.hasMore ? page11 : (tab29 ? page29 : page11));
+  return { list: merged, hasMore: nextPage.hasMore, cursor: nextPage.cursor };
 }
-vn.exports={fetchAppSearchPage:uo}});var En=z((No,_n)=>{var{fetchAppDanmakuRaw:ho}=pt();async function lo(r,e,t){let n=/^hongguo:(\d{10,30}):(\d{10,30})$/.exec(String(r));if(!n||!Number.isSafeInteger(e)||!Number.isSafeInteger(t)||e<0||e>=t||t>864e5)throw new Error("\u5F39\u5E55\u5206\u96C6\u6216\u65F6\u95F4\u8303\u56F4\u65E0\u6548");let i=Math.min(e+3e4,t),o=await ho({seriesId:n[1],videoId:n[2],startMs:e,durationMs:t});if(Number(o.code)!==0||!Array.isArray(o.data?.data_list))throw new Error("\u5B98\u65B9\u5F39\u5E55\u6682\u4E0D\u53EF\u7528");let a=String(o.data.common_list_info?.cursor||"");if(a){let u;try{u=JSON.parse(a)}catch{}if(u&&Number(u.start_offset_time)!==e)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26")}let c=new Set,s=[];for(let u of o.data.data_list){let f=u?.comment;if(String(f?.common?.group_id||"")!==n[2])continue;let h=String(f.comment_id||""),d=Number(f.expand?.offset_time),x=f.common.content?.text;if(!h||h.length>120||c.has(h)||!Number.isSafeInteger(d)||d<e||d>=i||typeof x!="string")continue;let y=Array.from(x.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g," ").trim()).slice(0,180).join("");if(y&&(c.add(h),s.push({id:h,timeMs:d,text:y,color:"#FFFFFF"}),s.length>=90))break}return s.sort((u,f)=>u.timeMs-f.timeMs),{episodeId:r,startMs:e,nextMs:i,items:s}}_n.exports={fetchAppDanmakuPage:lo}});var go=z((To,Bn)=>{var{fetchAppPlayUrl:po}=pt(),{fetchAppSearchPage:xo}=wn(),{fetchAppDanmakuPage:yo}=En();Bn.exports={buildAccountRequest:pt().buildAccountRequest,resetGuestSession:pt().resetGuestSession,fetchAppDetailRaw:pt().fetchAppDetailRaw,fetchAppPlayUrl:po,fetchAppSearchPage:xo,fetchAppDanmakuPage:yo,fetchAppDiscoveryRaw:pt().fetchAppDiscoveryRaw}});return go();})();
+vn.exports={fetchAppSearchPage:uo}});var En=z((No,_n)=>{var{fetchAppDanmakuRaw:ho}=pt();async function lo(r,e,t){let n=/^hongguo:(\d{10,30}):(\d{10,30})$/.exec(String(r));if(!n||!Number.isSafeInteger(e)||!Number.isSafeInteger(t)||e<0||e>=t||t>864e5)throw new Error("\u5F39\u5E55\u5206\u96C6\u6216\u65F6\u95F4\u8303\u56F4\u65E0\u6548");let i=Math.min(e+3e4,t),c=new Set,s=[],cursor="",seenCursors=new Set,matched=!1;for(let page=0;page<4;page++){let o=await ho({seriesId:n[1],videoId:n[2],startMs:e,durationMs:t,cursor});if(Number(o.code)!==0||!Array.isArray(o.data?.data_list))throw new Error("\u5B98\u65B9\u5F39\u5E55\u6682\u4E0D\u53EF\u7528");let info=o.data.common_list_info||{},a=String(info.cursor||""),hasMore=Boolean(info.has_more),u=null;if(a){try{u=JSON.parse(a)}catch{}}let ws=u&&u.start_offset_time!==void 0?Number(u.start_offset_time):NaN,we=u&&u.end_offset_time!==void 0?Number(u.end_offset_time):NaN;if(Number.isFinite(ws)&&Number.isFinite(we)){if(we>e&&ws<i)matched=!0;else if(we<=e){if(!hasMore&&!matched)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26");if(!hasMore||!a||seenCursors.has(a))break;seenCursors.add(a),cursor=a;continue}else if(ws>=i){if(!matched)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26");break}}else if(Number.isFinite(ws)){if(ws>=i){if(!matched)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26");break}if(ws<e-32e3&&!hasMore&&!matched)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26");matched=!0}else matched=!0;for(let row of o.data.data_list){let f=row?.comment;if(String(f?.common?.group_id||"")!==n[2])continue;let h=String(f.comment_id||""),d=Number(f.expand?.offset_time),x=f.common.content?.text;if(!h||h.length>120||c.has(h)||!Number.isSafeInteger(d)||d<e||d>=i||typeof x!="string")continue;let y=Array.from(x.replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g," ").trim()).slice(0,180).join("");if(y&&(c.add(h),s.push({id:h,timeMs:d,text:y,color:"#FFFFFF"}),s.length>=90))break}if(s.length>=90||!hasMore||!a||seenCursors.has(a)||Number.isFinite(we)&&we>=i)break;seenCursors.add(a),cursor=a}if(!matched)throw new Error("\u5B98\u65B9\u5F39\u5E55\u65F6\u95F4\u8303\u56F4\u4E0D\u7B26");return s.sort((u,f)=>u.timeMs-f.timeMs),{episodeId:r,startMs:e,nextMs:i,items:s}}_n.exports={fetchAppDanmakuPage:lo}});var go=z((To,Bn)=>{var{fetchAppPlayUrl:po}=pt(),{fetchAppSearchPage:xo}=wn(),{fetchAppDanmakuPage:yo}=En();Bn.exports={buildAccountRequest:pt().buildAccountRequest,resetGuestSession:pt().resetGuestSession,fetchAppDetailRaw:pt().fetchAppDetailRaw,fetchAppPlayUrl:po,fetchAppSearchPage:xo,fetchAppDanmakuPage:yo,fetchAppDiscoveryRaw:pt().fetchAppDiscoveryRaw}});return go();})();
 
 /*! buffer
 The MIT License (MIT)
@@ -2066,52 +1996,16 @@ Public License instead of this License.  But first, please read
     if (!match) {
       const indexed = /^(\d+)[/_](\d{1,5})$/.exec(target);
       if (!indexed) return existingPlay(flag, id, flags);
-      let detail = await fetchAppDetail(indexed[1]);
-      let episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
-      let exactId = episode && String(episode.vid || episode.video_id || "");
-      if (!/^\d+$/.test(exactId || "")) {
-        try {
-          const fullDetail = await spider.detail(indexed[1]);
-          const vod = fullDetail && Array.isArray(fullDetail.list) && fullDetail.list[0];
-          const playUrl = (vod && vod.vod_play_url) || "";
-          if (playUrl) {
-            const epNum = Number(indexed[2]);
-            const entries = playUrl.split("#");
-            let resolvedUrl = "";
-            for (let i = 0; i < entries.length; i++) {
-              const item = entries[i];
-              const parts = item.split("$");
-              if (parts.length >= 2) {
-                const numMatch = parts[0].match(/(\d+)/);
-                if (numMatch && Number(numMatch[1]) === epNum) {
-                  resolvedUrl = parts[1];
-                  break;
-                }
-              }
-            }
-            if (!resolvedUrl && epNum > 0 && epNum <= entries.length) {
-              const parts = entries[epNum - 1].split("$");
-              if (parts.length >= 2) resolvedUrl = parts[1];
-            }
-            if (resolvedUrl && resolvedUrl !== target && !/^\d+[/_]\d{1,5}$/.test(resolvedUrl)) {
-              return spider.play(flag, resolvedUrl, flags);
-            }
-            const exactVidMatch = /\/player\/[^/?#]+\/(\d+)/.exec(resolvedUrl || "") || /^(\d{10,})$/.exec(resolvedUrl || "");
-            if (exactVidMatch) {
-              exactId = exactVidMatch[1];
-            }
-          }
-        } catch (_) {}
-        if (!/^\d+$/.test(exactId || "")) {
-          detail = await fetchAppDetail(indexed[1]);
-          episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
-          exactId = episode && String(episode.vid || episode.video_id || "");
-        }
-      }
+      const detail = await fetchAppDetail(indexed[1]);
+      const episode = detail && detail.video_list && detail.video_list[Number(indexed[2]) - 1];
+      const exactId = episode && String(episode.vid || episode.video_id || "");
       if (!/^\d+$/.test(exactId || "")) return { parse: 0, url: "", header: {}, error: "MISSING_EPISODE" };
       return spider.play(flag, BASE_URL + "/player/" + indexed[1] + "/" + exactId, flags);
     }
     const vid = match[2];
+    const seriesFlags = flagValues.find(value => value && typeof value === 'object' && value.contentType &&
+      (!value.seriesId || String(value.seriesId) === match[1]));
+    const contentType = Number(seriesFlags?.contentType || readHongguoSeriesHint(match[1])?.contentType || 1);
     const danmakuId = match[1] ? 'hongguo:' + match[1] + ':' + vid : '';
     const avoidedUrl = Array.isArray(flags) ? String(flags.find(value => value && typeof value === 'object' && value.avoidUrl)?.avoidUrl || '') : '';
     const qualityValue = Array.isArray(flags) ? Number(flags.find(value => value && typeof value === 'object' && 'quality' in value)?.quality || 0) : 0;
@@ -2151,7 +2045,7 @@ Public License instead of this License.  But first, please read
     let mediaFailure = 'MEDIA_REJECTED';
     for (let attempt = 0; attempt < 2 && !globalThis.__hongguoCancelled && Date.now() < deadline; attempt++) {
       try {
-        const model = await HongguoApp.fetchAppPlayUrl(vid, { deadline, refreshModel: attempt > 0 || Boolean(avoidedUrl), includeFallback: lastCode === 'MEDIA_REJECTED' });
+        const model = await HongguoApp.fetchAppPlayUrl(vid, { deadline, contentType, refreshModel: attempt > 0 || Boolean(avoidedUrl), includeFallback: lastCode === 'MEDIA_REJECTED' });
         const variants = model.variants || [model];
         const qualities = [...new Set(variants.map(streamQuality).filter(value => value > 0))].sort((a, b) => b - a);
         const ordered = [...variants].sort((a, b) => {
@@ -2390,8 +2284,6 @@ spider.danmaku = function (id, startMs, durationMs) {
     return await savePage(state, page, response.data?.cell_view, response.data || {}, cursor);
   }
 
-  const legacyHome = spider.home;
-  const legacyCategory = spider.category;
   const discoveryGenres = ['all', 'playlet', 'motion_comic', 'ai_playlet'];
 
   let cachedDiscoveryTab = null;
@@ -2412,21 +2304,78 @@ spider.danmaku = function (id, startMs, durationMs) {
     return cachedDiscoveryTab;
   }
 
-  spider.home = async function (filter) {
-    if (!filter) return legacyHome(false);
+  spider.home = async function () {
     const { choices } = await discoveryTab();
-    return { class: choices.filter(item => discoveryGenres.includes(item.selector_item_id)).map(item => ({
-      type_id: 'app:discover:' + item.selector_item_id, type_name: text(item.show_name)
-    })), filters: {} };
+    return { class: [
+      ...choices.filter(item => discoveryGenres.includes(item.selector_item_id)).map(item => ({
+        type_id: 'app:discover:' + item.selector_item_id, type_name: text(item.show_name)
+      })),
+      { type_id: 'app:discover:subscribe', type_name: '新剧预约' }
+    ], filters: {} };
   };
+
+  function mapSubscribeDiscoveryItem(item) {
+    const sub = item && item.subscribe_data && typeof item.subscribe_data === 'object' ? item.subscribe_data : null;
+    const rawId = sub ? (sub.series_id_str || sub.series_id || item.item_id) : item.item_id;
+    const vid = text(rawId);
+    if (!/^[1-9]\d{9,29}$/.test(vid)) return null;
+    const name = text(sub ? sub.title : item.name);
+    if (!name) return null;
+    const cover = cleanCoverUrl(text(sub ? sub.cover : item.cover));
+    const desc = text(sub ? sub.video_desc : item.item_desc);
+    const episodes = sub ? number(sub.episode_cnt) : 0;
+    const isOnline = item.is_online === true && episodes > 0;
+    const expectedText = text(item.expected_rec_text || item.sub_info);
+    const subtitles = Array.isArray(item.sub_title_list) ? item.sub_title_list.map(x => text(x && x.content)).filter(Boolean) : [];
+    const reserveHeat = subtitles.find(s => s.includes('人预约')) || (expectedText.includes('人预约') ? expectedText : '');
+    const onlineDate = subtitles.find(s => s.includes('上线') || s.includes('开播')) || (expectedText && !expectedText.includes('人预约') ? expectedText : '');
+    const cats = Array.isArray(item.categories) ? item.categories.map(text).filter(Boolean) : [];
+    const category = text(item.category) || cats[0] || '短剧';
+    const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+    const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+    rememberHongguoSeriesHint(vid, contentType, itemType);
+    return {
+      vod_id: vid,
+      vod_name: name,
+      vod_pic: cover,
+      vod_content: desc,
+      vod_episodes: episodes,
+      vod_remarks: isOnline ? (episodes + '集') : (onlineDate || text(item.tag_info && item.tag_info.text) || '待上线'),
+      vod_year: onlineDate,
+      vod_heat: reserveHeat,
+      vod_category: category,
+      vod_tag: tags.join(','),
+      vod_release_status: isOnline ? '' : 'upcoming',
+      vod_content_type: contentType,
+      vod_item_type: itemType
+    };
+  }
 
   spider.category = async function (tid, page, filter, extend) {
     const aliases = { '': 'all', all: 'all', short_play: 'all', 'real-drama': 'playlet',
       'comic-drama': 'motion_comic', comic: 'motion_comic', 'ai-drama': 'ai_playlet',
+      'subscribe': 'subscribe', 'app:discover:subscribe': 'subscribe',
       'app:theater:8': 'all', 'app:theater:38': 'playlet', 'app:theater:32': 'motion_comic' };
     const genre = aliases[text(tid)] || text(tid).replace(/^app:discover:/, '');
+    if (genre === 'subscribe') {
+      const p = Math.max(1, number(page));
+      const limit = 20;
+      const offset = (p - 1) * limit;
+      const response = await api('/reading/user/subscribe/list/v', { offset, limit, tab_type: 8 });
+      const items = Array.isArray(response.data?.subscribe_items) ? response.data.subscribe_items : [];
+      const list = [];
+      const seen = new Set();
+      for (const row of items) {
+        const mapped = mapSubscribeDiscoveryItem(row);
+        if (mapped && !seen.has(mapped.vod_id)) {
+          seen.add(mapped.vod_id);
+          list.push(mapped);
+        }
+      }
+      const hasMore = response.data?.has_more === true && list.length > 0;
+      return { page: p, pagecount: hasMore ? p + 1 : p, hasMore, list, updatedText: '' };
+    }
     if (!discoveryGenres.includes(genre)) {
-      if (typeof legacyCategory === 'function') return legacyCategory(tid, page, filter, extend);
       throw failure('分类已更新，请重新选择分类', 'INVALID_CATEGORY');
     }
     return await paged('discover:' + genre, page, async () => {
@@ -2553,11 +2502,15 @@ spider.danmaku = function (id, startMs, durationMs) {
         const upcoming = !episodes && !!video.subscribe_item;
         const playable = video.disable_play !== true && (!upcoming || episodes > 0);
         const status = upcoming ? '待上线' : (video.disable_play === true ? '暂不可播放' : '');
+        const ct = integer(video.content_type) || (upcoming ? 1002 : 0);
+        const it = integer(video.subscribe_item && video.subscribe_item.item_type) || (ct === 1007 ? 14 : 1);
+        if (ct > 0) rememberHongguoSeriesHint(vid, ct, it);
         rows.set(vid, {
           vod_id: vid, vod_name: text(video.title), vod_pic: cleanCoverUrl(text(video.cover)),
           vod_content: text(video.video_desc), vod_episodes: episodes,
           vod_remarks: episodes ? episodes + '集' : status,
           vod_release_status: upcoming ? 'upcoming' : '',
+          vod_content_type: ct, vod_item_type: it,
           season, playable, status
         });
       }
@@ -2732,7 +2685,7 @@ spider.danmaku = function (id, startMs, durationMs) {
 
 spider.accountRequest = async function (action, payload) {
   payload = payload || {};
-  if (['profile', 'favorites', 'history', 'libraryDetails', 'libraryDetail', 'favoriteUpdate', 'progressGet', 'progressUpdate', 'socialDetail', 'creatorList', 'likeUpdate', 'creatorFollow'].includes(action)) return HongguoApp.buildAccountRequest(action, payload);
+  if (['profile', 'favorites', 'history', 'libraryDetails', 'libraryDetail', 'favoriteUpdate', 'progressGet', 'progressUpdate', 'socialDetail', 'creatorList', 'likeUpdate', 'creatorFollow', 'followingCreators', 'creatorWorks', 'likedVideos', 'creatorProfile', 'commentList', 'commentReplyList', 'subscribeList', 'subscribeAction', 'subscribeDelete'].includes(action)) return HongguoApp.buildAccountRequest(action, payload);
   const paths = { qr: '/passport/web/get_qrcode/', poll: '/passport/web/check_qrconnect/', webInfo: '/passport/account/info/v2/', phoneCode: '/passport/web/send_code/', phoneSms: '/passport/web/sms_login_only/' };
   if (!Object.prototype.hasOwnProperty.call(paths, action)) throw new Error('不支持的账号操作');
   const params = { aid: '513755', passport_jssdk_version: '3.4.10', passport_jssdk_type: 'normal',
@@ -2773,29 +2726,221 @@ spider.accountParse = function (action, text) {
   if (!response || typeof response !== 'object') throw new Error('账号接口返回无效数据');
   const data = response.data;
   if (action === 'profile') {
-    const id = String(data && data.biz_user_id || '');
-    if (Number(response.code) !== 0) throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    const user = (data && (data.user_info || data.base_info || data.user_data || data.user || data.profile)) || data || {};
+    const code = Number(response.code ?? response.status_code ?? response.err_no ?? 0);
+    if (code !== 0) throw new Error('ACCOUNT_BUSINESS_' + code);
+    const pickNumericId = (...vals) => {
+      for (const v of vals) {
+        const s = String(v ?? '').trim();
+        if (/^[1-9]\d{0,29}$/.test(s)) return s;
+      }
+      return '';
+    };
+    const id = pickNumericId(
+      user.biz_user_id,
+      data && data.biz_user_id,
+      user.user_id,
+      user.id,
+      user.uid,
+      user.req_id,
+      data && data.user_id,
+      data && data.id,
+      data && data.uid,
+      data && data.req_id
+    );
     if (!/^\d{1,30}$/.test(id)) throw new Error('账号资料验证失败，请重新扫码');
-    return { id, nickname: String(data.user_name || '红果用户').slice(0, 80),
-      avatar: typeof data.avatar_url === 'string' && /^https:\/\//.test(data.avatar_url) ? data.avatar_url : '' };
+    const rawUserId = String(user.user_id || (data && data.user_id) || '');
+    const encodeUserId = rawUserId && !/^\d+$/.test(rawUserId) ? rawUserId : '';
+    const rawAvatar = user.avatar_url || user.avatar || (data && data.avatar_url) || '';
+    const avatar = typeof rawAvatar === 'string' && /^https?:\/\//.test(rawAvatar) ? rawAvatar.replace(/^http:\/\//, 'https://') : '';
+    return {
+      id,
+      bizUserId: pickNumericId(user.biz_user_id, data && data.biz_user_id) || id,
+      encodeUserId,
+      nickname: String(user.user_name || user.nickname || user.name || (data && (data.user_name || data.nickname)) || '红果用户').slice(0, 80),
+      avatar
+    };
+  }
+  if (action === 'webInfo') {
+    if (response.message !== 'success' || !data) throw new Error('官方登录请求失败');
+    const user = (data && (data.user_info || data.base_info || data.user_data || data.user)) || data || {};
+    const id = String(user.user_id_str || user.user_id || user.biz_user_id || user.id || '');
+    return {
+      id: /^\d{1,30}$/.test(id) ? id : '',
+      nickname: String(user.name || user.user_name || user.screen_name || '红果用户').slice(0, 80),
+      avatar: typeof (user.avatar_url || user.avatar) === 'string' && /^https:\/\//.test(user.avatar_url || user.avatar) ? (user.avatar_url || user.avatar) : '',
+      valid: true
+    };
   }
   if (['favoriteUpdate', 'progressUpdate', 'likeUpdate', 'creatorFollow'].includes(action)) {
     if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
     return { valid: true };
   }
+  if (action === 'creatorWorks') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('账号列表返回无效数据');
+    const identity = value => /^[1-9]\d{0,29}$/.test(String(value || '')) ? String(value) : '';
+    const integer = value => value !== null && value !== undefined && value !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const plain = value => typeof value === 'string' ? value.trim() : '';
+    const rawList = Array.isArray(data.data_list) ? data.data_list : [];
+    const items = [];
+    const seen = new Set();
+    const pushVideo = v => {
+      if (!v || typeof v !== 'object') return;
+      const detail = v.video_detail_info || v.video_detail || v.series_info || v;
+      const id = identity(detail.series_id_str || detail.series_id || v.series_id_str || v.series_id || detail.book_id || v.book_id);
+      if (!id || seen.has(id)) return;
+      const title = plain(detail.series_title || detail.title || v.series_title || v.title || detail.book_name || v.book_name);
+      if (!title) return;
+      seen.add(id);
+      const rawCover = plain(detail.series_cover || detail.cover || v.series_cover || v.cover || detail.thumb_url || v.thumb_url);
+      const cover = cleanCoverUrl(rawCover).replace(/^http:\/\//, 'https://');
+      const description = plain(detail.series_intro || detail.intro || v.series_intro || v.intro || detail.abstract || detail.video_desc || v.video_desc);
+      const episodes = integer(detail.episode_cnt || v.episode_cnt || detail.serial_count || v.serial_count) ?? 0;
+      const subList = Array.isArray(detail.sub_title_list) ? detail.sub_title_list : (Array.isArray(v.sub_title_list) ? v.sub_title_list : []);
+      const tags = subList.map(t => plain(t && t.text)).filter(Boolean).slice(0, 6);
+      items.push({ id, title: title.slice(0, 120), cover, description: description.slice(0, 500), episodes, tags });
+    };
+    for (const row of rawList) {
+      if (!row || typeof row !== 'object') continue;
+      const containers = [
+        row.video && row.video.expand,
+        row.post && row.post.expand,
+        row.expand,
+        row
+      ];
+      for (const container of containers) {
+        if (!container || typeof container !== 'object') continue;
+        if (Array.isArray(container.videos)) {
+          for (const v of container.videos) pushVideo(v);
+        }
+        if (Array.isArray(container.video_data)) {
+          for (const v of container.video_data) pushVideo(v);
+        }
+        if (container.video_detail || container.series_info || container.series_id || container.series_id_str) {
+          pushVideo(container);
+        }
+      }
+    }
+    const common = data.common_list_info && typeof data.common_list_info === 'object' ? data.common_list_info : {};
+    const hasMore = Boolean(common.has_more === true || data.has_more === true);
+    const rawCursorVal = common.cursor !== undefined && common.cursor !== null ? common.cursor : data.next_offset;
+    const nextCursor = rawCursorVal !== undefined && rawCursorVal !== null ? String(rawCursorVal).trim() : '';
+    const nextOffset = integer(nextCursor);
+    const tabs = Array.isArray(data.tabs) ? data.tabs.map(t => integer(t && t.tab_type)).filter(v => v !== null) : [];
+    return { items, hasMore, nextCursor, nextOffset, tabs };
+  }
+  if (['followingCreators', 'likedVideos', 'creatorProfile'].includes(action)) {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('账号列表返回无效数据');
+    const identity = value => /^[1-9]\d{0,29}$/.test(String(value || '')) ? String(value) : '';
+    const integer = value => value !== null && value !== undefined && value !== '' && Number.isSafeInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const plain = value => typeof value === 'string' ? value.trim() : '';
+    const creator = (row, relationType) => {
+      if (!row || typeof row !== 'object') throw new Error('主播资料格式已变化');
+      const base = row.base_info || row, relation = row.user_relation || {};
+      const id = identity(row.user_id) || identity(base.user_id) || identity(row.author_id) || identity(base.author_id) || identity(row.celebrity_id) || identity(base.celebrity_id);
+      if (!id) throw new Error('主播编号无效');
+      const rawState = relationType !== undefined && relationType !== null ? relationType : (relation.relation_type !== undefined ? relation.relation_type : (row.relation_type !== undefined ? row.relation_type : base.relation_type));
+      const state = rawState !== undefined && rawState !== null ? Number(rawState) : null;
+      const canFollowVal = row.can_follow !== undefined ? row.can_follow : (base.can_follow !== undefined ? base.can_follow : relation.can_follow);
+      const worksCount = integer(row.user_stat && row.user_stat.celebrity_work_cnt) ?? integer(row.author_book_num) ?? integer(row.creation_num) ?? integer(base.author_book_num);
+      const relType = integer(row.relative_type) ?? integer(base.relative_type) ?? ((row.is_author || row.author_type || base.is_author) ? 3 : 2);
+      return {
+        id,
+        businessId: identity(base.biz_user_id),
+        name: plain(base.user_name || base.author_name || base.celebrity_name || base.name).slice(0, 80),
+        avatar: cleanCoverUrl(plain(base.user_avatar || base.expand_user_avatar || base.author_avatar || base.avatar)).replace(/^http:\/\//, 'https://'),
+        description: plain(base.description || base.author_desc || base.desc),
+        following: state !== null && [1, 2, 3, 4].includes(state) ? (state === 2 || state === 4) : null,
+        canFollow: canFollowVal === true && base.is_cancelled !== true,
+        worksCount,
+        relativeType: relType
+      };
+    };
+    if (action === 'creatorProfile') return { creator: creator(data.ugc_user) };
+    const hasMore = typeof data.has_more === 'boolean' ? data.has_more : (data.common_list_info && typeof data.common_list_info.has_more === 'boolean' ? data.common_list_info.has_more : null);
+    if (hasMore === null) throw new Error('账号列表分页格式已变化');
+    const rawCursorVal = data.common_list_info && data.common_list_info.cursor;
+    const rawCursor = rawCursorVal !== undefined && rawCursorVal !== null ? String(rawCursorVal).trim() : '';
+    const nextOffset = integer(data.next_offset) ?? integer(rawCursor);
+    if (hasMore && nextOffset === null && !rawCursor) throw new Error('账号列表缺少下一页游标');
+    const paging = { hasMore, nextOffset, ...(rawCursor ? { nextCursor: rawCursor } : {}), total: integer(data.total) };
+    const list = (key, countKey) => {
+      if (Array.isArray(data[key])) return data[key];
+      const countVal = integer(data[countKey]);
+      if ((data[key] == null || !Object.prototype.hasOwnProperty.call(data, key)) && hasMore === false && (countVal === 0 || countVal === null)) return [];
+      throw new Error('账号列表格式已变化');
+    };
+    if (action === 'followingCreators') {
+      const seen = new Set();
+      const rawList = Array.isArray(data.ugc_user_list) ? data.ugc_user_list :
+                     (Array.isArray(data.relation_user_list) ? data.relation_user_list :
+                     (Array.isArray(data.user_list) ? data.user_list :
+                     (Array.isArray(data.author_list) ? data.author_list :
+                     (Array.isArray(data.relationUserList) ? data.relationUserList :
+                     (Object.prototype.hasOwnProperty.call(data, 'relation_user_list') ? list('relation_user_list', 'total') : list('ugc_user_list', 'total'))))));
+      const creators = [];
+      for (const raw of rawList) {
+        try {
+          const userObj = raw && (raw.user_info ? { ...raw.user_info, relative_type: raw.relative_type ?? raw.user_info.relative_type } : raw);
+          const item = creator(userObj, raw && (raw.user_relation_type !== undefined ? raw.user_relation_type : raw.relation_type));
+          if (item && item.id && !seen.has(item.id)) {
+            seen.add(item.id);
+            creators.push(item);
+          }
+        } catch (_) {}
+      }
+      return { creators, ...paging, followingDouyinNextOffset: integer(data.following_douyin_user_next_offset) };
+    }
+    const items = [], seen = new Set();
+    let unsupportedCount = 0;
+    for (const row of list('mixed_data_list','count')) {
+      if (!row || ![30,35].includes(Number(row.data_type))) { unsupportedCount++; continue; }
+      const series = Number(row.data_type) === 35;
+      const wrapper = series && row.video_detail_info;
+      const video = series ? wrapper && wrapper.video_detail_info : row.video_data;
+      if (!video || typeof video !== 'object') throw new Error('点赞视频格式已变化');
+      const seriesId = identity(video.series_id_str || video.series_id), itemId = series ? '' : identity(video.vid);
+      if (series ? !seriesId : !itemId) throw new Error('点赞视频编号无效');
+      const key = (series ? 'series:' : 'episode:') + (series ? seriesId : itemId);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      items.push({ kind: series ? 'series' : 'episode', id: series ? seriesId : itemId, seriesId, itemId,
+        title: plain(series ? video.series_title : video.title),
+        cover: cleanCoverUrl(plain(series ? video.series_cover : video.cover)),
+        description: plain(series ? video.series_intro : video.video_desc),
+        episode: series ? null : integer(video.vid_index), episodes: integer(video.episode_total_cnt || video.episode_cnt),
+        likedAt: integer(series ? wrapper.user_digg_timestamp_ms : video.user_digg_timestamp_ms) });
+    }
+    return { items, ...paging, unsupportedCount };
+  }
   if (action === 'socialDetail' || action === 'creatorList') {
     if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
     const identity = value => /^[1-9]\d{0,29}$/.test(String(value || '')) ? String(value) : '';
     if (action === 'socialDetail') {
-      const video = data && data.video_data;
-      if (!video || typeof video !== 'object' || !Array.isArray(video.video_list)) throw new Error('账号互动详情格式已变化');
-      const episodes = video.video_list.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
+      const entry = (data && !data.video_data && typeof data === 'object' && !Array.isArray(data))
+        ? (Object.values(data).find(item => item && typeof item === 'object' && item.video_data) || data)
+        : data;
+      const video = entry && entry.video_data;
+      if (!video || typeof video !== 'object') throw new Error('账号互动详情格式已变化');
+      const rawList = Array.isArray(video.video_list) ? video.video_list : [];
+      const episodes = rawList.filter(item => item && identity(item.vid) && typeof item.user_digg === 'boolean').map(item => ({
         id: identity(item.vid), number: Number(item.vid_index), liked: item.user_digg,
         count: Math.max(0, Number(item.digged_count) || 0)
       })).filter(item => Number.isSafeInteger(item.number) && item.number > 0);
       const id = identity(video.series_id_str || video.series_id);
       if (!id) throw new Error('账号互动剧集编号无效');
-      return { id, episodes };
+      const isOnline = Number(video.episode_cnt || 0) > 0 || rawList.length > 0;
+      const subItem = video.subscribe_item && typeof video.subscribe_item === 'object' ? video.subscribe_item : null;
+      const onlineSubscribed = video.online_subscribed === true
+        || video.has_subscribed === true
+        || video.is_subscribed === true
+        || Boolean(subItem && (subItem.has_subscribed === true || subItem.is_subscribed === true));
+      const contentType = Math.max(0, Math.floor(Number(video.content_type) || 0));
+      const itemType = contentType === 1007 ? 14 : 1;
+      if (contentType > 0) rememberHongguoSeriesHint(id, contentType, itemType);
+      return { id, episodes, onlineSubscribed, isOnline, contentType, itemType };
     }
     if (!data || typeof data !== 'object' || !['main_creator_user_list','hot_celebrity_user_list','celebrity_map_list'].some(key => key in data)) throw new Error('创作者列表格式已变化');
     const groups = Array.isArray(data.main_creator_user_list) ? data.main_creator_user_list : [];
@@ -2853,7 +2998,10 @@ spider.accountParse = function (action, text) {
     } else if (action === 'history' || action === 'progressGet') {
       rows = response.video_data || data && (data.video_data || data.data && data.data.video_data);
     } else if (action === 'libraryDetail') {
-      const single = data && typeof data === 'object' ? (data.video_data || data.series_detail || data) : null;
+      const entry = (data && !data.video_data && !data.series_detail && typeof data === 'object' && !Array.isArray(data))
+        ? (Object.values(data).find(item => item && typeof item === 'object' && (item.video_data || item.series_detail)) || data)
+        : data;
+      const single = entry && typeof entry === 'object' ? (entry.video_data || entry.series_detail || entry) : null;
       rows = single && typeof single === 'object' ? [single] : [];
     } else {
       if (data === null || data === undefined) {
@@ -2889,6 +3037,157 @@ spider.accountParse = function (action, text) {
     if (rows.length && !items.length && action !== 'libraryDetail') throw new Error('账号列表条目格式已变化');
     if (action !== 'libraryDetails' && action !== 'libraryDetail') items.sort((a, b) => b.updatedAt - a.updatedAt);
     return { items };
+  }
+  if (action === 'commentList') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object') throw new Error('评论列表返回无效数据');
+    const common = data.common_list_info && typeof data.common_list_info === 'object' ? data.common_list_info : {};
+    const rawList = Array.isArray(data.data_list) ? data.data_list : [];
+    const list = [];
+    for (const item of rawList) {
+      const c = item && item.comment;
+      if (!c) continue;
+      const cid = String(c.comment_id || '');
+      if (!cid) continue;
+      const userInfo = c.common && c.common.user_info && c.common.user_info.base_info || {};
+      const content = c.common && c.common.content || {};
+      const stat = c.stat || {};
+      const rawAvatar = userInfo.user_avatar || userInfo.avatar_url || '';
+      const avatar = typeof rawAvatar === 'string' && /^https?:\/\//.test(rawAvatar) ? rawAvatar.replace(/^http:\/\//, 'https://') : '';
+      list.push({
+        id: cid,
+        text: String(content.text || '').trim(),
+        userName: String(userInfo.user_name || userInfo.name || '红果用户').slice(0, 80),
+        userAvatar: avatar,
+        userId: String(userInfo.user_id || ''),
+        createTime: Number(c.common && c.common.create_timestamp || 0),
+        diggCount: Number(stat.digg_count || 0),
+        replyCount: Number(stat.reply_count || 0)
+      });
+    }
+    return {
+      total: Number(common.total || 0),
+      hasMore: Boolean(common.has_more),
+      cursor: String(common.cursor || ''),
+      list
+    };
+  }
+  if (action === 'commentReplyList') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object') throw new Error('回复列表返回无效数据');
+    const common = (data.comment_list_info && typeof data.comment_list_info === 'object' ? data.comment_list_info : (data.common_list_info && typeof data.common_list_info === 'object' ? data.common_list_info : {}));
+    const rawList = Array.isArray(data.reply_list) ? data.reply_list : [];
+    const list = [];
+    for (const item of rawList) {
+      const r = item && (item.reply || item);
+      if (!r) continue;
+      const rid = String(r.reply_id || r.comment_id || '');
+      if (!rid) continue;
+      const rCommon = r.Common || r.common || {};
+      const userInfo = rCommon.user_info && rCommon.user_info.base_info || {};
+      const replyToUser = r.reply_to_user_info && r.reply_to_user_info.base_info || {};
+      const content = rCommon.content || {};
+      const stat = r.stat || {};
+      const rawAvatar = userInfo.user_avatar || userInfo.avatar_url || userInfo.expand_user_avatar || '';
+      const avatar = typeof rawAvatar === 'string' && /^https?:\/\//.test(rawAvatar) ? rawAvatar.replace(/^http:\/\//, 'https://') : '';
+      list.push({
+        id: rid,
+        text: String(content.text || r.text || '').trim(),
+        userName: String(userInfo.user_name || userInfo.name || '红果用户').slice(0, 80),
+        userAvatar: avatar,
+        userId: String(userInfo.user_id || ''),
+        replyToUserName: String(replyToUser.user_name || replyToUser.name || '').slice(0, 80),
+        createTime: Number(rCommon.create_timestamp || 0),
+        diggCount: Number(stat.digg_count || 0)
+      });
+    }
+    return {
+      total: Number(common.total || 0),
+      hasMore: Boolean(common.has_more),
+      cursor: String(common.cursor || ''),
+      list
+    };
+  }
+  if (action === 'subscribeList') {
+    if (String(response.code) !== '0') throw new Error('ACCOUNT_BUSINESS_' + Number(response.code));
+    if (!data || typeof data !== 'object') throw new Error('预约列表返回无效数据');
+    const rawList = Array.isArray(data.subscribe_items) ? data.subscribe_items : [];
+    const integer = value => Math.max(0, Math.floor(Number(value) || 0));
+    const plain = value => value == null ? '' : String(value).trim();
+    const list = [];
+    const seen = new Set();
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const sub = item.subscribe_data && typeof item.subscribe_data === 'object' ? item.subscribe_data : null;
+      const rawId = sub ? (sub.series_id_str || sub.series_id || item.series_id_str || item.series_id || item.item_id) : (item.series_id_str || item.series_id || item.item_id);
+      const id = plain(rawId);
+      if (!/^[1-9]\d{0,29}$/.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name = plain(sub ? (sub.title || sub.series_title || sub.book_name) : (item.name || item.title || item.series_title));
+      if (!name) continue;
+      const cover = cleanCoverUrl(plain(sub ? (sub.cover || sub.series_cover || sub.thumb_url) : (item.cover || item.thumb_url)));
+      const description = plain(sub ? (sub.video_desc || sub.series_intro) : (item.item_desc || item.desc));
+      const episodes = sub ? integer(sub.episode_cnt) : integer(item.episode_cnt);
+      const isOnline = item.is_online === true || episodes > 0;
+      const expectedText = plain(item.expected_rec_text || item.sub_info);
+      const subtitles = Array.isArray(item.sub_title_list) ? item.sub_title_list.map(x => plain(x && x.content)).filter(Boolean) : [];
+      const heat = subtitles.find(s => s.includes('人预约')) || (expectedText.includes('人预约') ? expectedText : '');
+      const onlineDate = subtitles.find(s => s.includes('上线') || s.includes('开播')) || (expectedText && !expectedText.includes('人预约') ? expectedText : '');
+      const cats = Array.isArray(item.categories) ? item.categories.map(plain).filter(Boolean) : [];
+      const category = plain(item.category) || cats[0] || '短剧';
+      const tags = [...new Set([category, ...cats, ...subtitles.filter(s => !s.includes('上线') && !s.includes('人预约'))].filter(Boolean))];
+      const { contentType, itemType } = parseHongguoSubscribeTypes(item, sub, isOnline);
+      rememberHongguoSeriesHint(id, contentType, itemType);
+      const rawItemId = plain(item.item_id_str || item.item_id);
+      const itemId = /^[1-9]\d{0,29}$/.test(rawItemId) ? rawItemId : id;
+      list.push({
+        id,
+        itemId,
+        title: name,
+        cover,
+        description,
+        episodes,
+        category,
+        tags,
+        heat,
+        onlineDate,
+        releaseStatus: isOnline ? '' : 'upcoming',
+        isOnline,
+        subscribed: item.has_subscribed !== false && item.is_subscribed !== false && item.subscribed !== false,
+        schedulePublishTime: integer(item.schedule_publish_time || item.expected_publish_time),
+        contentType,
+        itemType
+      });
+    }
+    return {
+      items: list,
+      hasMore: Boolean(data.has_more),
+      nextOffset: integer(data.next_offset),
+      sessionId: plain(data.session_id),
+      onlineTotalCount: integer(data.online_total_count),
+      offlineTotalCount: integer(data.offline_total_count)
+    };
+  }
+  if (action === 'subscribeAction' || action === 'subscribeDelete') {
+    const rawCode = response ? (response.code ?? response.status_code ?? response.err_no) : undefined;
+    const codeNum = rawCode === undefined || rawCode === null || String(rawCode).trim() === '' ? NaN : Number(rawCode);
+    if (!Number.isFinite(codeNum)) throw new Error('ACCOUNT_INVALID_RESPONSE');
+    if (Math.trunc(codeNum) !== 0) throw new Error('ACCOUNT_BUSINESS_' + Math.trunc(codeNum));
+    if (action === 'subscribeDelete' && data && data.StatusCode !== undefined && data.StatusCode !== null) {
+      const statusCode = Number(data.StatusCode);
+      if (Number.isFinite(statusCode) && Math.trunc(statusCode) !== 0) {
+        throw new Error('ACCOUNT_BUSINESS_' + Math.trunc(statusCode));
+      }
+    }
+    const delFailList = action === 'subscribeDelete' && data && Array.isArray(data.del_fail_list)
+      ? data.del_fail_list.map(v => String(v || '').trim()).filter(Boolean)
+      : [];
+    return {
+      valid: true,
+      isOnline: Boolean(data && data.is_online),
+      needPopup: Boolean(data && data.need_popup),
+      ...(action === 'subscribeDelete' ? { delFailList } : {})
+    };
   }
   if (response.message === 'error' && data && data.verify_center_secondary_decision_conf) throw new Error('ACCOUNT_SECONDARY_VERIFICATION_REQUIRED');
   if (response.message === 'error' && data && data.verify_center_decision_conf) {

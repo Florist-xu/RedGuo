@@ -29,12 +29,15 @@ import 'package:THLRedLook/views/common/widgets.dart';
 import 'package:THLRedLook/views/common/vip_icon.dart';
 import 'package:THLRedLook/pages/settings/settings_page.dart';
 import 'package:THLRedLook/pages/about/about_page.dart';
+import 'package:THLRedLook/core/update/app_update_service.dart';
+import 'package:THLRedLook/views/update/app_update_dialog.dart';
 import 'package:THLRedLook/pages/sources/sources_page.dart';
 import 'package:THLRedLook/views/sources/source_switcher_sheet.dart';
 import 'package:THLRedLook/pages/downloads/batch_download_page.dart';
 import 'package:THLRedLook/core/download/batch_downloads.dart';
 import 'package:THLRedLook/views/drama/drama_actions.dart';
 import 'package:THLRedLook/core/store/saved_library.dart';
+import 'package:THLRedLook/core/store/follow_update_checker.dart';
 import 'package:THLRedLook/views/home/home_selection_bar_view.dart';
 import 'package:THLRedLook/views/home/home_search_bar_view.dart';
 import 'package:THLRedLook/views/home/home_catalog_view.dart';
@@ -62,6 +65,26 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static bool _startupUpdateChecked = false;
+  Timer? _followTimer;
+
+  Future<void> _checkFollowUpdates() async {
+    if (!mounted) return;
+    final titles = await FollowUpdateChecker.run(
+      widget.repository,
+      widget.store,
+    );
+    if (!mounted || titles.isEmpty) return;
+    final names = titles.take(2).map((t) => '《$t》').join('、');
+    final more = titles.length > 2 ? ' 等 ${titles.length} 部' : '';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('追剧有更新：$names$more'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
   late final _feed = VideoFeedController(widget.repository, widget.store);
   static const _recommendationCategory = 'app:recommendations';
   final _search = TextEditingController();
@@ -422,6 +445,22 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     _accountRevision = HongguoAccountSession.shared.revision;
     HongguoAccountSession.shared.addListener(_officialAccountChanged);
+    if (!_startupUpdateChecked && AppUpdateService.isSupportedPlatform) {
+      _startupUpdateChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (mounted) unawaited(triggerCheckUpdate(context, silentIfNoUpdate: true));
+      });
+    }
+    // 打开 App 后自动检查追剧更新；之后每 30 分钟在前台再查一次
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await Future<void>.delayed(const Duration(seconds: 6));
+      if (mounted) unawaited(_checkFollowUpdates());
+    });
+    _followTimer = Timer.periodic(
+      const Duration(minutes: 30),
+      (_) => unawaited(_checkFollowUpdates()),
+    );
     _scroll.addListener(_onCatalogScroll);
     _source = SourceSite.byId(widget.store.source);
     _allSources = widget.store.catalogView.allSources;
@@ -442,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _followTimer?.cancel();
     HongguoAccountSession.shared.removeListener(_officialAccountChanged);
     _feed.dispose();
     widget.store.removeListener(_sourcesChanged);
@@ -1227,7 +1267,6 @@ class _HomeScreenState extends State<HomeScreen> {
           (0, Icons.explore_outlined, Icons.explore, '发现'),
           (4, Icons.play_circle_outline, Icons.play_circle, '推荐'),
           (1, Icons.person_outline, Icons.person, '我的'),
-          (3, Icons.download_outlined, Icons.download_rounded, '下载'),
           (5, Icons.settings_outlined, Icons.settings_rounded, '设置'),
         ];
         final navIndex = destinations.indexWhere((item) => item.$1 == _tab);
@@ -1339,7 +1378,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 ? AccountScreen(
                                     repository: widget.repository,
                                     store: widget.store,
-                                    initialHistory: widget.initialTab == 2,
+                                    initialHistory: true,
                                     onOpen: _openDrama,
                                     onOpenSettings: () => _changeTab(5),
                                     localLibraryBuilder: (history) =>
@@ -1441,30 +1480,6 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _catalog({required bool selectionInBody}) {
     final items = _visible;
     final television = AppLayout.isTelevision(context);
-    final sourceChip =
-        (widget.store.isZhenguojianActivated || widget.store.sources.length > 1)
-        ? Padding(
-            key: const ValueKey('catalog-source-chip'),
-            padding: const EdgeInsets.only(right: 8),
-            child: ActionChip(
-              avatar: const Icon(Icons.swap_horiz_rounded, size: 16),
-              label: Text(_group.name),
-              tooltip: '切换数据源（当前：${_group.name}）',
-              shape: const StadiumBorder(),
-              backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-              labelStyle: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
-              ),
-              side: BorderSide(
-                color: Theme.of(
-                  context,
-                ).colorScheme.primary.withValues(alpha: 0.3),
-              ),
-              onPressed: _openSourceSwitcher,
-            ),
-          )
-        : null;
     return Column(
       children: [
         if (_searchVisible && !television)
@@ -1485,7 +1500,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         CatalogFilters(
           key: ValueKey('filters-${_group.id}'),
-          leading: sourceChip,
           categories: _displayCategories,
           category: _displayCategory,
           error: _categoriesError,

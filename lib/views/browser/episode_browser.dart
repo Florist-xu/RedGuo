@@ -18,12 +18,59 @@ class EpisodeRangeBar extends StatelessWidget {
     required this.onLocate,
     this.currentNumber,
     this.title = '选集',
+    this.chips = false,
   });
   final List<Episode> episodes;
   final int page;
   final ValueChanged<int> onLocate;
   final int? currentNumber;
   final String title;
+
+  /// 用横向分组标签代替下拉框（手机详情页）。
+  final bool chips;
+
+  Widget _chipRow(BuildContext context, int count) {
+    final colors = Theme.of(context).colorScheme;
+    final selectedPage = page.clamp(0, count - 1);
+    return SizedBox(
+      height: 40,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        itemCount: count,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, i) {
+          final start = i * episodePageSize;
+          final end = min(start + episodePageSize, episodes.length) - 1;
+          final selected = i == selectedPage;
+          return Material(
+            color: selected
+                ? colors.primary
+                : colors.surfaceContainerHighest.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              key: ValueKey('episode-range-$i'),
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => onLocate(start),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Center(
+                  child: Text(
+                    '${episodes[start].number}–${episodes[end].number}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected ? colors.onPrimary : colors.onSurface,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   Future<void> _jump(BuildContext context) async {
     final controller = TextEditingController();
@@ -84,7 +131,9 @@ class EpisodeRangeBar extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '$title · ${episodes.length}集',
+                  chips
+                      ? '$title · 共${episodes.length}集'
+                      : '$title · ${episodes.length}集',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   softWrap: false,
@@ -113,7 +162,9 @@ class EpisodeRangeBar extends StatelessWidget {
               ),
             ],
           ),
-          if (count > 1)
+          if (count > 1 && chips)
+            _chipRow(context, count)
+          else if (count > 1)
             Row(
               children: [
                 IconButton(
