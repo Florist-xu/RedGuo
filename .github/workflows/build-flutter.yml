@@ -49,7 +49,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: flutter-build-${{ github.workflow }}-${{ github.ref }}
+  group: flutter-build-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -139,7 +139,7 @@ jobs:
 
   windows:
     name: Windows 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'windows'
+    if: github.event_name == 'workflow_dispatch' && (inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'windows')
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -174,8 +174,8 @@ jobs:
 
   ios:
     name: iOS 平台自动化打包
-    if: inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'ios'
-    runs-on: macos-latest
+    if: github.event_name == 'workflow_dispatch' && (inputs.target_platform == null || inputs.target_platform == 'all' || inputs.target_platform == 'ios')
+    runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
